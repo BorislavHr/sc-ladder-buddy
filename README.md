@@ -64,10 +64,6 @@ The [Repalyzer](https://starkraftika.com/repalyzer) is my free app for going thr
 - **Sends nothing** about you anywhere. There is no account, tracking or server of mine.
 - **Keeps** its settings, your Known Players, logs, the length and players of replays it has read, and who was behind the barcodes you met, all in `%LOCALAPPDATA%\SC Ladder buddy`.
 
-## Want to be left out of the lists?
-
-The player lists that come with the app hold nicknames and in-game IDs only. If you are on one and don't want to be, [open an issue](../../issues) and I'll remove you.
-
 ## For developers
 
 Needs Windows, Node.js 24 and `npm install`.
