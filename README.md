@@ -12,8 +12,6 @@ A small Windows app for your second screen. When a StarCraft: Remastered ladder 
 - A picture of the map
 - Their nickname, if they are one of your Known Players
 
-It shows nothing about build orders, on purpose: that would be an unfair advantage.
-
 Made by **Grast** (Borislav Christov) for the Brood War community.
 
 ## Download
@@ -83,7 +81,7 @@ Needs Windows, Node.js 24 and `npm install`.
 - `src/repalyzer/`: finding and opening the Repalyzer, and sharing the player list with it.
 - `src/desktop/`: the window. `public/`: the page, which only draws what `src/buddy.ts` sends.
 
-Bug reports and fixes are welcome. Please open an issue before a larger change. Anything that shows build orders will not be added.
+Bug reports and fixes are welcome. Please open an issue before a larger change.
 
 ## Licence
 

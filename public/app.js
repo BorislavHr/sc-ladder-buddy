@@ -166,9 +166,8 @@
   for(const line of [
    'Works for 1v1 ladder games. Your opponent comes with every ID on their Battle.net account, best rank first, for this season and last.',
    'Then their record, dodges and game lengths fill in, for this matchup and this map. Dodges and game lengths come from their ladder replays of the last 30 days; StarCraft deletes older ones.',
-   'It never looks at anyone\'s build orders: of a replay, only the length and the players\' names are read.',
    'It only reads what StarCraft already saved on this PC (its browser cache) and looks up the history through StarCraft. The game is never touched.',
-   'Replays are read at low priority and not kept.',
+   'Of a replay, only the length and the players\' names are read, at low priority. Replays are not kept.',
   ])make('li',line,how);
  }
 

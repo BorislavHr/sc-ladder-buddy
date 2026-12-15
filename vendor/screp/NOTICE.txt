@@ -6,4 +6,4 @@ Release binary SHA-256:
 C7BBDA7C78F3129798409F652BEEFFD18383EEC2D3A9D65521C396380A4746C4
 
 SC Ladder buddy asks it for a replay's header only: when the game started, how long
-it was and who played. It never reads the players' commands.
+it was and who played.

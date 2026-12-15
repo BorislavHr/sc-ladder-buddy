@@ -1,5 +1,4 @@
-// What the scout card needs from one ladder replay: how long it was and who played. Only the replay's header is read, never
-// what the players did, so the app knows nothing about anyone's builds.
+// What the scout card needs from one ladder replay: how long it was and who played. Only the replay's header is read.
 import { readScrepJson } from "../replays/screp.js";
 
 const FRAME_SECONDS = 0.042;

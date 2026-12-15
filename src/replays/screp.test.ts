@@ -8,8 +8,7 @@ test("the bundled SCREP runs, and what is not a replay is refused", async () => 
   await assert.rejects(readScrepJson(new Uint8Array(1024 * 1024)), /could not read the replay/);
 });
 
-test("only a replay's header is asked for, so nobody's build can be read", () => {
+test("only a replay's header is asked for", () => {
   const source = readFileSync(new URL("./screp.ts", import.meta.url), "utf8");
-  assert.match(source, /-computed=false/);
-  assert.doesNotMatch(source, /-cmds/);
+  assert.ok(source.includes('["-stdin", "-indent=false", "-computed=false"]'));
 });

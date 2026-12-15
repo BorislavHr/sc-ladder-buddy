@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { ScoutedGame } from "./scout.js";
 
 export const MAX_SCOUTED_GAMES = 20_000;
-/** 1: no builds. Earlier versions of the app kept the players' openings; those are taken out of the file, the lengths stay. */
+/** 1: the players are a list of names. Older files are brought to that form once. */
 const VERSION = 1;
 
 export class ScoutStore {

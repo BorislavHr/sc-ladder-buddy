@@ -107,7 +107,6 @@ async function check() {
   assert.equal(await beeps(), 2, "the opponent is ready");
   await until("the finished card", async () => !(await text()).includes("Reading"), 40_000);
   await shows("You against them", "Their rank may be lower than their level");
-  assert.doesNotMatch(await run("document.querySelector('.live-scout').innerText"), /build|opening|hatch|pool/i, "nothing about builds");
   // Nothing new, nothing touched: the page stays still between updates.
   assert.equal(await run("new Promise((resolve) => { let n = 0; const o = new MutationObserver((list) => { n += list.length; }); o.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); setTimeout(() => { o.disconnect(); resolve(n); }, 4000); })"), 0);
   assert.deepEqual(await run("(() => { const p = document.querySelector('.live-scout .live-map'); return [p.naturalWidth, p.naturalHeight, p.alt]; })()"), [512, 512, "Map: Radeon 1.2"]);

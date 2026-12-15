@@ -1,4 +1,4 @@
-// SCREP's report on a replay: the header alone (when, how long, which map and players), not the commands the players gave.
+// SCREP's report on a replay: the header alone (when, how long, which map and players).
 // The replay goes in and the report comes out through pipes, so nothing is written to disk.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";

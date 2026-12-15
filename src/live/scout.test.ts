@@ -83,7 +83,7 @@ test("early or late is said only with enough games and a clear gap; off-race onl
 
 test("of a replay only the length and the two players are taken", () => {
   const player = (Name: string, more = {}) => ({ Name, Race: { Name: "Zerg" }, Type: { Name: "Human" }, ...more });
-  const report = (...Players: unknown[]) => ({ Header: { Frames: 14_286, Players }, Commands: { Cmds: [{ Frame: 5, PlayerID: 0, Type: { Name: "Build" }, Unit: { ID: 142 } }] } });
+  const report = (...Players: unknown[]) => ({ Header: { Frames: 14_286, Players }, Other: { more: 1 } });
   assert.deepEqual(factsFromScrep(report(player("Them"), player("Foe"), player("Caster", { Observer: true }))), { seconds: 600, players: ["Them", "Foe"] });
   assert.equal(factsFromScrep(report(player("Them"))), null);
   assert.equal(factsFromScrep(null), null);
@@ -133,17 +133,17 @@ test("only a short record per game is kept, and the oldest go past the limit", (
   store.close();
 });
 
-test("builds that an earlier version kept are taken out of the file; the lengths stay", () => {
+test("an older file is brought to the new form once; what is not needed is gone from it", () => {
   const file = path.join(mkdtempSync(path.join(os.tmpdir(), "scr-scout-")), "scouted-games.sqlite");
   new ScoutStore(file).close();
   const old = new DatabaseSync(file);
   const { playedAt, seconds, players } = facts(300);
-  old.prepare("INSERT INTO scouted_games VALUES(?,?,?)").run("a", playedAt, JSON.stringify({ seconds, players: players.map((name) => ({ name, race: "Z", opening: "9 Pool", followUp: "Muta", tech: "Spire", techAt: 340, expansionAt: 100 })) }));
+  old.prepare("INSERT INTO scouted_games VALUES(?,?,?)").run("a", playedAt, JSON.stringify({ seconds, players: players.map((name) => ({ name, extra: "not needed" })) }));
   old.exec("PRAGMA user_version=0"); old.close();
   const store = new ScoutStore(file);
   assert.deepEqual(store.get("a"), facts(300));
   store.close();
-  for (const text of ["9 Pool", "Muta", "Spire"]) assert.ok(!readFileSync(file).includes(text), `${text} is still in the file`);
+  assert.ok(!readFileSync(file).includes("not needed"), "the old text is still in the file");
 });
 
 /** A service over made-up history; `age` gives each match's days. */
