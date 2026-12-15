@@ -17,7 +17,8 @@ export class ScoutStore {
     this.db = new DatabaseSync(file);
     this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS scouted_games(match_id TEXT PRIMARY KEY, played_at INTEGER NOT NULL, data TEXT NOT NULL) WITHOUT ROWID; CREATE INDEX IF NOT EXISTS scouted_games_played ON scouted_games(played_at);");
     if ((this.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version < VERSION) {
-      this.db.exec(`BEGIN; UPDATE scouted_games SET data=json_object('seconds', json_extract(data,'$.seconds'), 'players', (SELECT json_group_array(json_extract(value,'$.name')) FROM json_each(data,'$.players'))); PRAGMA user_version=${VERSION}; COMMIT;`);
+      // json(): without it newer SQLite versions save the list of names as one text.
+      this.db.exec(`BEGIN; UPDATE scouted_games SET data=json_object('seconds', json_extract(data,'$.seconds'), 'players', json((SELECT json_group_array(json_extract(value,'$.name')) FROM json_each(data,'$.players')))); PRAGMA user_version=${VERSION}; COMMIT;`);
       // Rewrites the file, so that the old text is really gone from it.
       this.db.exec("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);");
     }
