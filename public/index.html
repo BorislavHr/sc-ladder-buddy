@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' blob:; font-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" />
+  <title>SC Ladder buddy</title>
+  <!-- tokens.css first: colours, type and shape come from there. -->
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="card.css" />
+  <link rel="stylesheet" href="known-players.css" />
+</head>
+<body>
+<header class="app-header">
+  <div class="brand"><img class="brand-icon" src="icon.svg" alt="" /><span class="brand-name">SC Ladder buddy</span></div>
+  <div class="header-actions">
+    <button id="knownPlayersButton" class="button ghost" type="button">Known Players</button>
+    <button id="settingsButton" class="button ghost" type="button">Settings</button>
+    <button id="helpButton" class="button ghost" type="button">Help</button>
+    <span id="connection" class="status-chip" data-state="checking" role="status"><span class="status-dot" aria-hidden="true"></span><span id="connectionText">Checking…</span></span>
+    <label class="live-switch"><input id="tracking" type="checkbox" role="switch" aria-label="Live tracking" /><span><span class="wide-only">Live </span>tracking</span></label>
+  </div>
+</header>
+<main class="workspace">
+  <section class="panel live-panel" aria-labelledby="title">
+    <div class="live-header">
+      <span class="eyebrow">LIVE</span>
+      <h1 id="title">SC Ladder buddy</h1>
+      <p id="lead" class="lead"></p>
+    </div>
+    <div id="notice" class="live-notice" role="status"></div>
+    <div id="body" class="live-body"></div>
+  </section>
+</main>
+<dialog id="knownPlayersDialog" aria-labelledby="knownPlayersTitle">
+  <div class="dialog-header"><div><h2 id="knownPlayersTitle">Known Players</h2><p>The people behind the IDs you meet on the ladder.</p></div><button id="closeKnownPlayers" class="button ghost" type="button">Close</button></div>
+  <div id="knownPlayersBody" class="dialog-body kp-body"></div>
+</dialog>
+<dialog id="setupDialog" class="confirmation setup" aria-labelledby="setupTitle">
+  <h2 id="setupTitle">Who are you?</h2>
+  <p>Tell the app once. In every game it then knows that the other player is your opponent.</p>
+  <div id="setupAccount" class="setup-account" role="status"></div>
+  <form id="setupForm" class="setup-form" novalidate>
+    <label>Your nickname<input id="setupNickname" maxlength="80" placeholder="How people know you" /></label>
+    <div class="kp-names">
+      <label id="setupOtherLabel" for="setupName">Your IDs</label>
+      <div id="setupNames" class="kp-namechips"></div>
+      <div class="kp-addname"><input id="setupName" maxlength="500" placeholder="Type an ID, then press Enter" /><button id="setupAdd" class="button secondary" type="button">Add</button></div>
+      <p id="setupHint" class="kp-hint" role="status"></p>
+    </div>
+    <div class="dialog-actions"><button id="setupLater" class="button ghost" type="button">Later</button><button class="button" type="submit">This is me</button></div>
+  </form>
+</dialog>
+<dialog id="settingsDialog" class="confirmation" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">Settings</h2>
+  <div class="setting">
+    <label><input id="optionSound" type="checkbox" /><span><strong>Beep when the opponent is ready</strong><span>Once per game, when their IDs and records are on the card.</span></span></label>
+    <button id="playSound" class="button secondary" type="button">Play</button>
+  </div>
+  <div class="setting">
+    <label><input id="optionOpen" type="checkbox" /><span><strong>Open when StarCraft starts</strong><span>The app starts with Windows and waits beside the clock, without a window. Closing the window then keeps it waiting there; to quit, right-click its icon.</span></span></label>
+  </div>
+  <div class="setting">
+    <label><input id="optionRepalyzer" type="checkbox" /><span><strong>Work with the Repalyzer</strong><span>Open a game in it when it is over, and let it show who was behind a barcode. To share your player list, see Known Players, Lists &amp; groups.</span></span></label>
+  </div>
+  <p id="settingsNote" class="help-note error-text" role="status"></p>
+  <div class="dialog-actions"><button id="closeSettings" class="button" type="button">Close</button></div>
+</dialog>
+<dialog id="repalyzerDialog" class="confirmation" aria-labelledby="repalyzerTitle">
+  <h2 id="repalyzerTitle">Get the Repalyzer</h2>
+  <p>The Repalyzer is a free app for going through your own games: build orders, economy, supply blocks, APM, and the one thing to fix before the next game. It was not found on this PC.</p>
+  <p>Download it from <strong>starkraftika.com/repalyzer</strong>. Once it is installed, your games open in it from here.</p>
+  <div class="dialog-actions"><button id="closeRepalyzer" class="button ghost" type="button">Close</button><button id="getRepalyzer" class="button" type="button">Open the download page</button></div>
+</dialog>
+<dialog id="helpDialog" class="confirmation" aria-labelledby="helpTitle">
+  <h2 id="helpTitle">Games not showing up?</h2>
+  <p>StarCraft sometimes stops saving its loading screens, and then this app cannot see your games. Repairing the cache makes StarCraft start a new one:</p>
+  <ol><li>Close StarCraft: Remastered.</li><li>Press Repair cache.</li><li>Start StarCraft and log in to Battle.net again.</li></ol>
+  <p>The old cache is renamed, not deleted. Your settings and Known Players are not touched.</p>
+  <p id="helpNote" class="help-note" role="status"></p>
+  <div class="dialog-actions"><button id="closeHelp" class="button ghost" type="button">Close</button><button id="helpRepair" class="button" type="button">Repair cache</button></div>
+</dialog>
+<div id="toasts" class="toast-region" popover="manual"></div>
+<script src="countries.js"></script>
+<script src="known-matching.js"></script>
+<script src="known-players.js"></script>
+<script src="setup.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { SettingsFile } from "./settings.js";
+
+test("tracking is on at the first start, and changes are there at the next one", (t) => {
+  const folder = mkdtempSync(path.join(os.tmpdir(), "buddy-settings-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const file = path.join(folder, "new", "settings.json");
+  const first = new SettingsFile(file);
+  assert.deepEqual([first.value.tracking, first.value.self, first.value.setupDone, first.value.sound, first.value.openWithStarCraft, first.value.repalyzer, first.value.syncPlayers], [true, [], false, true, false, true, false]);
+  first.save({ tracking: false, self: ["30|me"], knownMe: "seed-1", setupDone: true, sound: false, openWithStarCraft: true });
+  const second = new SettingsFile(file);
+  assert.deepEqual([second.value.tracking, second.value.self, second.value.knownMe], [false, ["30|me"], "seed-1"]);
+  assert.deepEqual([second.value.setupDone, second.value.sound, second.value.openWithStarCraft], [true, false, true]);
+  for (const damaged of ["{ half", "null", JSON.stringify({ self: "x", knownMe: 3, previousPlayers: [1, "a"] })]) {
+    writeFileSync(file, damaged);
+    const { value } = new SettingsFile(file);
+    assert.equal(value.tracking, true);
+    assert.deepEqual([value.self, value.knownMe], [[], null]);
+  }
+});

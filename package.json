@@ -1,0 +1,74 @@
+{
+  "name": "sc-ladder-buddy",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shows who you are about to play on the StarCraft: Remastered ladder",
+  "author": "Grast",
+  "license": "MIT",
+  "homepage": "https://github.com/BorislavHr/sc-ladder-buddy",
+  "productName": "SC Ladder buddy",
+  "main": "dist/desktop/main.js",
+  "scripts": {
+    "dev": "npm run build && electron .",
+    "demo": "npm run build && node scripts/demo.mjs",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test:ui": "npm run build && node scripts/demo.mjs --check",
+    "desktop:package": "npm run build && electron-builder --dir --win --x64 --publish never",
+    "desktop:make": "npm run build && electron-builder --win nsis --x64 --publish never"
+  },
+  "dependencies": {
+    "pkware-wasm": "1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.3.0",
+    "electron": "^44.1.1",
+    "electron-builder": "^26.15.3",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "build": {
+    "appId": "com.scladderbuddy.desktop",
+    "productName": "SC Ladder buddy",
+    "executableName": "SC-Ladder-buddy",
+    "directories": {
+      "output": "out"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/**/*.test.js",
+      "public/**/*",
+      "data/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      { "from": "vendor/screp/windows-amd64", "to": "screp" },
+      { "from": "vendor/screp/NOTICE.txt", "to": "screp/NOTICE.txt" },
+      { "from": "LICENSE", "to": "LICENSE.txt" },
+      { "from": "THIRD-PARTY-NOTICES.md", "to": "THIRD-PARTY-NOTICES.md" }
+    ],
+    "asarUnpack": [
+      "node_modules/pkware-wasm/**/*"
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "public/icon.ico"
+    },
+    "nsis": {
+      "include": "scripts/installer.nsh",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "SC Ladder buddy",
+      "runAfterFinish": true,
+      "artifactName": "SC-Ladder-buddy-Setup-${version}.${ext}",
+      "deleteAppDataOnUninstall": false
+    }
+  }
+}

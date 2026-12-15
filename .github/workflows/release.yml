@@ -1,0 +1,32 @@
+# A tag such as v1.0.0 builds the installer from exactly this code and puts it in a draft release, to be checked and published by hand.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  installer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: The tag is the app's version
+        run: if ("v$((Get-Content package.json | ConvertFrom-Json).version)" -ne "${{ github.ref_name }}") { throw "package.json has another version than the tag." }
+      - run: npm ci
+      - run: npm test
+      - run: npm run desktop:make
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $file = Get-Item out/SC-Ladder-buddy-Setup-*.exe
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          Set-Content "$file.sha256" "$hash  $($file.Name)"
+          gh release create "${{ github.ref_name }}" $file "$file.sha256" --draft --title "SC Ladder buddy ${{ github.ref_name }}" --notes "SHA-256: ``$hash``"

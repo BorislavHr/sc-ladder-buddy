@@ -1,0 +1,126 @@
+/* Design tokens and cascade order. Loaded first; every other stylesheet uses these values instead of literals.
+   Layer order makes precedence explicit, so stylesheet link order no longer decides which rule wins:
+   tokens < base (app.css) < features (card.css, known-players.css). */
+@layer tokens, base, features, layout;
+
+/* Inter (variable weight, OFL-1.1) is bundled so every machine renders the same UI font; Korean and other scripts fall back to the system font. */
+@font-face {
+  font-family: "Inter Embedded";
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter Embedded";
+  src: url("fonts/inter-latin-ext-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@layer tokens {
+:root {
+  /* Typography */
+  --font-ui: "Inter Embedded", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-brand: "BOH Handwritten Embedded", "Segoe Print", cursive;
+  --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-base: 14px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 20px;
+  --fs-3xl: 24px;
+  --fs-4xl: 28px;
+  --fs-title: clamp(24px, 3vw, 34px);
+  --fs-display: clamp(28px, 4vw, 48px);
+
+  /* Shape */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* Surfaces and lines */
+  --bg: #070c14;
+  --surface-soft: #0c1521;
+  --surface: #101a28;
+  --surface-raised: #142438;
+  --surface-hover: #1f3048;
+  --border: #293b53;
+  --border-strong: #38506a;
+  --border-accent: #416483;
+
+  /* Text, strongest to faintest */
+  --text-strong: #f7f9fc;
+  --text: #dce8f2;
+  --text-soft: #c3d0de;
+  --muted: #a8b7ca;
+  --subtle: #7f93ac;
+
+  /* Semantic colour families: base, text-on-dark, background, border */
+  --accent: #35c8e6;
+  --accent-bright: #8be8fa;
+  --accent-text: #cdeefa;
+  --accent-bg: #173e50;
+  --accent-border: #39718a;
+  --focus: #9cecff;
+  --success: #55d6a5;
+  --success-text: #bdf4df;
+  --success-bg: #184f45;
+  --success-border: #217d68;
+  --warning: #edbe73;
+  --warning-text: #ffe0a1;
+  --warning-bg: #3b3020;
+  --warning-bg-strong: #6b4a13;
+  --warning-border: #c58b32;
+  --danger: #ff7f8b;
+  --danger-soft: #ffadb5;
+  --danger-text: #ffd5da;
+  --danger-bg: #341c24;
+  --danger-border: #763944;
+  --violet: #573570;
+  --violet-text: #e2dcff;
+  --adept: #c9a7ff;
+  --violet-bg: #3d3569;
+
+  /* Race identity colours come from the replay's race field. */
+  --protoss-border: #856a3d;
+  --protoss-bg: #3b3020;
+  --protoss-text: #f3d694;
+  --terran-border: #3b7093;
+  --terran-bg: #18384d;
+  --terran-text: #a9ddff;
+  --zerg-border: #83547e;
+  --zerg-bg: #37253b;
+  --zerg-text: #efb7e7;
+  --random-border: #417b71;
+  --random-bg: #1b3b37;
+  --random-text: #a6e5d0;
+  --unknown-race-border: #49596a;
+  --unknown-race-bg: #25303d;
+  --unknown-race-text: #ccd5df;
+
+  /* Layout */
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.24);
+  --layout-gutter: 24px;
+  --control-height: 42px;
+}
+}
+
+/* Colour-blind safe colours (Settings > Display, accessibility.js): the Okabe–Ito palette, readable with red-green
+   and blue-yellow colour blindness. Races: Protoss orange, Terran sky blue, Zerg reddish purple, Random bluish green; good
+   (wins, success) blue and bad (losses, errors) vermillion instead of green and red; warnings yellow. Race letters stay shown. */
+:root[data-palette="cb"] {
+  --protoss-border: #b07a00; --protoss-bg: #3a2a05; --protoss-text: #ffc24d;
+  --terran-border: #2f7fb3; --terran-bg: #0f2f45; --terran-text: #8fd3ff;
+  --zerg-border: #a85f8a; --zerg-bg: #3a1f33; --zerg-text: #f0a6d2;
+  --random-border: #1f8a6a; --random-bg: #0e3329; --random-text: #6fe0bd;
+  --success: #56b4e9; --success-text: #c9e9fb; --success-bg: #10324a; --success-border: #2f7fb3;
+  --danger: #ff8a3d; --danger-soft: #ffb07a; --danger-text: #ffd9bf; --danger-bg: #3d2210; --danger-border: #a8541c;
+  --warning: #f0e442; --warning-text: #fbf5b4; --warning-bg: #36330c; --warning-bg-strong: #5c5512; --warning-border: #b3a924;
+}

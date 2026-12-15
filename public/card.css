@@ -1,0 +1,87 @@
+/* The opponent card: large type, to read from a second screen while the game loads. */
+@layer features {
+.live-header { padding:18px 20px 15px; border-bottom:1px solid var(--border); background-image:linear-gradient(112deg,rgba(64,200,120,.09),transparent 52%); }
+.live-header h1 { margin:2px 0 0; font-size:var(--fs-2xl); overflow-wrap:anywhere; }
+.lead { color:var(--muted); margin:6px 0 0; max-width:70ch; line-height:1.5; }
+.live-undo { margin-left:10px; padding:1px 8px; border:1px solid var(--border-strong); border-radius:var(--radius-pill); background:none; color:var(--text-soft); font-size:var(--fs-sm); font-weight:700; }
+.live-undo:hover { border-color:var(--accent); color:var(--accent-text); }
+.live-switch { display:inline-flex; align-items:center; gap:8px; font-weight:700; cursor:pointer; white-space:nowrap; }
+.live-switch input { width:18px; height:18px; accent-color:var(--success); }
+.live-notice:empty { display:none; }
+.live-notice { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:14px 20px 0; padding:10px 14px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); }
+.live-notice.is-warning { border-color:var(--warning-border); background:var(--warning-bg); color:var(--warning-text); }
+.live-notice p { margin:0; flex:1 1 40ch; line-height:1.45; }
+.live-notice .live-repair-note { flex-basis:100%; color:var(--text); }
+.live-body { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; padding:18px 20px 20px; }
+.live-body > p { margin:0; }
+.live-you { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; color:var(--text); font-size:var(--fs-lg); }
+.live-missing { margin:12px 0 0; color:var(--warning-text); font-size:var(--fs-md); line-height:1.45; }
+.live-pair { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; color:var(--text-soft); }
+.live-after { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; color:var(--text-soft); }
+.live-how { margin:0; padding-left:20px; color:var(--text-soft); line-height:1.6; }
+.live-card { padding:16px 18px; border:1px solid var(--border-strong); border-radius:var(--radius-lg); background:var(--surface-raised); }
+.live-card-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px 20px; }
+.live-name { margin:0; font-size:var(--fs-3xl); line-height:1.15; overflow-wrap:anywhere; }
+.live-region { font-family:var(--font-ui); color:var(--muted); font-size:var(--fs-md); font-weight:600; }
+.live-facts { display:flex; flex-wrap:wrap; gap:6px 10px; margin-top:8px; }
+.live-known, .live-tag { padding:3px 10px; border:1px solid var(--border); border-radius:var(--radius-pill); font-size:var(--fs-md); font-weight:700; }
+.live-known { border-color:var(--accent-border); background:var(--accent-bg); color:var(--accent-text); }
+button.live-known:hover { border-color:var(--accent); }
+.live-add { margin-left:0; }
+.live-note { margin:10px 0 0; padding:8px 12px; border-left:3px solid var(--accent); background:var(--surface); color:var(--text); font-size:var(--fs-lg); line-height:1.45; white-space:pre-line; overflow-wrap:anywhere; }
+.live-aka { margin:8px 0 0; color:var(--text-soft); line-height:1.45; overflow-wrap:anywhere; }
+.live-card-side { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px 10px; }
+.live-accounts { width:100%; margin-top:14px; border-collapse:collapse; font-size:var(--fs-lg); }
+.live-accounts th { padding:6px 10px; border-bottom:1px solid var(--border); color:var(--muted); font-size:var(--fs-sm); font-weight:700; text-align:left; text-transform:uppercase; letter-spacing:.04em; }
+.live-accounts td { padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:middle; }
+.live-accounts tr:last-child td { border-bottom:0; }
+.live-accounts tr.is-playing td { background:var(--accent-bg); }
+.live-id { font-weight:700; overflow-wrap:anywhere; }
+.live-id .live-region { font-size:var(--fs-sm); }
+.live-playing { margin-left:8px; padding:1px 8px; border-radius:var(--radius-pill); background:var(--accent); color:var(--bg); font-size:var(--fs-xs); font-weight:800; white-space:nowrap; }
+.live-rank { display:inline-grid; place-items:center; min-width:28px; height:28px; padding:0 6px; border-radius:var(--radius-sm); background:var(--surface-soft); font-weight:900; }
+/* The colours StarCraft gives its ranks: a dark fill with the letter and border in the rank's colour. */
+.live-rank[data-rank] { border:1px solid currentColor; }
+.live-rank[data-rank="S"] { background:#373404; color:#ffe11d; }
+.live-rank[data-rank="A"] { background:#371000; color:#ff4a2a; }
+.live-rank[data-rank="B"] { background:#2b0d38; color:#e85cff; }
+.live-rank[data-rank="C"] { background:#0a2440; color:#4aa8ff; }
+.live-rank[data-rank="D"] { background:#04383d; color:#1cf4ff; }
+.live-rank[data-rank="E"] { background:#0a3d28; color:#38f5b4; }
+.live-rank[data-rank="F"] { background:#343d40; color:#fff; }
+.live-rank-none { min-width:0; height:auto; padding:2px 8px; color:var(--muted); font-size:var(--fs-sm); font-weight:700; }
+.live-rating { font-weight:800; }
+.live-wl { color:var(--muted); font-size:var(--fs-md); white-space:nowrap; }
+.live-accounts td:nth-child(2), .live-accounts td:nth-child(3) { white-space:nowrap; }
+.live-peak { font-weight:800; }
+.live-rest { margin:10px 0 0; }
+.live-country { padding:3px 10px; border:1px solid var(--border); border-radius:var(--radius-pill); color:var(--text-soft); font-size:var(--fs-md); font-weight:700; }
+.live-more { margin-top:8px; }
+.live-scout { --dodge:#ff5f5f; margin-top:16px; padding-top:14px; border-top:1px solid var(--border-strong); }
+.live-scout-top { display:flex; align-items:flex-start; gap:18px; }
+.live-scout-main { flex:1 1 0; min-width:0; }
+.live-map { flex:none; width:200px; height:200px; object-fit:contain; border:1px solid var(--border-strong); border-radius:var(--radius-md); background:#000; }
+.live-scout-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; }
+.live-scout-head h3 { margin:0; font-size:var(--fs-2xl); overflow-wrap:anywhere; }
+.live-offrace { margin:8px 0 0; color:var(--warning-text); font-size:var(--fs-lg); font-weight:700; }
+.live-scout-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:12px; }
+.live-fact { display:grid; align-content:start; gap:2px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); }
+.live-fact-label { color:var(--muted); font-size:var(--fs-sm); font-weight:700; }
+.live-fact strong { font-size:var(--fs-2xl); line-height:1.15; }
+.live-fact-detail { color:var(--text-soft); font-size:var(--fs-md); }
+.live-fact.is-warning { border-color:var(--dodge); background:#3a1218; }
+.live-fact.is-warning .live-fact-label, .live-fact.is-warning strong, .live-fact.is-warning .live-fact-detail { color:var(--dodge); }
+.live-dodge-note { margin:12px 0 0; color:var(--dodge); font-size:var(--fs-lg); font-weight:700; line-height:1.45; }
+.live-length { margin:12px 0 0; font-size:var(--fs-lg); line-height:1.45; }
+.live-progress { margin:12px 0 0; }
+.live-source { margin:12px 0 0; font-size:var(--fs-md); line-height:1.45; }
+@media (max-width:720px) {
+  .live-notice { margin:12px 10px 0; }
+  .live-body { padding:14px 10px; }
+  .live-name { font-size:var(--fs-2xl); }
+  .live-accounts { font-size:var(--fs-md); }
+  .live-accounts :is(th,td) { padding-inline:6px; }
+  .live-scout-top { flex-direction:column; }
+  .live-accounts th:nth-child(5), .live-accounts td:nth-child(5) { display:none; }
+}
+}

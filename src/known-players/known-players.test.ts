@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
+import { KnownPlayers } from "./known-players.js";
+
+const provided = path.resolve("data");
+function folder(t: TestContext): string {
+  const made = mkdtempSync(path.join(os.tmpdir(), "buddy-known-"));
+  t.after(() => rmSync(made, { recursive: true }));
+  return path.join(made, "known-players.json");
+}
+const who = (known: KnownPlayers, ...ids: string[]) => known.find(ids).map((match) => `${match.player.nickname} via ${match.via}`);
+
+test("both provided lists are there at the first start, with nothing left to add", (t) => {
+  const known = new KnownPlayers(folder(t), provided), { players, updates, error } = known.view();
+  assert.ok(players.some((p) => p.group === "korean") && players.some((p) => p.group === "foreigner"));
+  assert.deepEqual([updates.pending, error], [false, null]);
+  const someone = players.find((p) => p.names.length > 1)!;
+  assert.deepEqual(who(known, "nobody at all", someone.names[1].toUpperCase()), [`${someone.nickname} via ${someone.names[1].toUpperCase()}`]);
+});
+
+test("the ID in the game decides; other IDs on the account count when it is not known; a shared name and barcodes tell nothing", (t) => {
+  const known = new KnownPlayers(folder(t), provided);
+  known.run("import", { schemaVersion: 1, initialized: true, groups: [], players: [] });
+  known.run("upsert", { nickname: "One", names: ["First", "Both"] });
+  known.run("upsert", { nickname: "Two", names: ["Second", "МОСТ", "both"] });
+  assert.deepEqual(who(known, "second", "First"), ["Two via second"]);
+  assert.deepEqual(who(known, "IlIlIl", "мост", "FIRST", "Second"), ["Two via мост", "One via FIRST"]);
+  assert.deepEqual(who(known, "Both", "IlIlIl"), []);
+});
+
+test("you are saved under your nickname: a new player, the one who has an ID of your account, or the one that is you already", (t) => {
+  const known = new KnownPlayers(folder(t), provided);
+  const me = known.setMe("Nick", ["Mine", "IlIlIl"], ["Typed", "mine"], null);
+  assert.deepEqual(known.view().players.find((p) => p.id === me)?.names, ["Mine", "Typed"], "no barcodes, nothing twice");
+  assert.equal(known.setMe("Nicky", [], ["Another"], me), me);
+  assert.deepEqual([known.nicknameOf(me), who(known, "another")], ["Nicky", ["Nicky via another"]]);
+  const pro = known.view().players.find((p) => p.source && p.names.length > 1)!, count = known.view().players.length;
+  assert.equal(known.setMe(pro.nickname, [pro.names[0]], [], null), pro.id, "you are in a provided list");
+  assert.equal(known.view().players.length, count);
+  known.run("remove-provided", pro.source);
+  assert.equal(known.nicknameOf(pro.id), pro.nickname, "and stay when the list goes");
+  // Typed only: a name someone else has becomes yours, and they stay who they are.
+  const other = known.view().players.find((p) => p.source && p.names.length > 1)!, typed = known.setMe("Someone", [], [other.names[0]], null);
+  assert.notEqual(typed, other.id);
+  assert.deepEqual([known.nicknameOf(other.id), who(known, other.names[0])], [other.nickname, [`Someone via ${other.names[0]}`]]);
+});
+
+test("changes are saved, used at once and there at the next start; what one app exports the other can import", (t) => {
+  const file = folder(t), known = new KnownPlayers(file, provided);
+  known.run("remove-provided", "korean"); known.run("remove-provided", "foreigner");
+  assert.equal(known.view().players.length, 0);
+  known.run("upsert", { nickname: "Rival", names: ["rival1"], note: "Cheeses" });
+  known.run("assign", { id: known.view().players[0].id, names: ["rival2"] });
+  assert.deepEqual(who(new KnownPlayers(file, provided), "RIVAL2"), ["Rival via RIVAL2"]);
+  const other = new KnownPlayers(folder(t), provided);
+  other.run("import", JSON.parse(known.exported()));
+  assert.deepEqual(other.view().players, known.view().players);
+  assert.throws(() => known.run("no such thing", null), /Unknown/);
+});
+
+test("a list that cannot be read is told and not written over, and an import takes its place", (t) => {
+  const file = folder(t);
+  writeFileSync(file, "{ damaged");
+  const known = new KnownPlayers(file, provided);
+  assert.ok(known.view().error);
+  assert.deepEqual(known.find(["Flash"]), []);
+  assert.throws(() => known.run("upsert", { nickname: "X", names: ["x"] }));
+  assert.equal(readFileSync(file, "utf8"), "{ damaged");
+  known.run("import", { schemaVersion: 1, initialized: true, groups: [], players: [] });
+  assert.equal(known.view().error, null);
+});
