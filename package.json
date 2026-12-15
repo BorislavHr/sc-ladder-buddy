@@ -1,6 +1,6 @@
 {
   "name": "sc-ladder-buddy",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
   "description": "Shows who you are about to play on the StarCraft: Remastered ladder",
@@ -47,16 +47,35 @@
       "package.json"
     ],
     "extraResources": [
-      { "from": "vendor/screp/windows-amd64", "to": "screp" },
-      { "from": "vendor/screp/NOTICE.txt", "to": "screp/NOTICE.txt" },
-      { "from": "LICENSE", "to": "LICENSE.txt" },
-      { "from": "THIRD-PARTY-NOTICES.md", "to": "THIRD-PARTY-NOTICES.md" }
+      {
+        "from": "vendor/screp/windows-amd64",
+        "to": "screp"
+      },
+      {
+        "from": "vendor/screp/NOTICE.txt",
+        "to": "screp/NOTICE.txt"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.md",
+        "to": "THIRD-PARTY-NOTICES.md"
+      }
     ],
     "asarUnpack": [
       "node_modules/pkware-wasm/**/*"
     ],
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "public/icon.ico"
     },
     "nsis": {
