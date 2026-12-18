@@ -28,7 +28,7 @@ test('invalid import does not replace the saved list and removing provided entri
   assert.equal(state.players.length, 1);
   assert.equal(state.players[0].id, selected.id);
   const before = JSON.stringify(state);
-  assert.throws(() => store.import({ ...state, players: [{ ...selected, names: ['Ill1'] }] }), /invalid name/);
+  assert.throws(() => store.import({ ...state, players: [{ ...selected, names: ['   '] }] }), /invalid name/);
   assert.equal(JSON.stringify(store.read()), before);
 });
 test('group removal leaves players ungrouped and import rejects malformed entries', () => {
@@ -125,4 +125,18 @@ test('the provided lists hold nicknames and IDs only: no Battle.net accounts, ac
       return value;
     });
   }
+});
+
+test('a list from the Repalyzer with a barcode name and "Find their other names" loads, and an edit here keeps the mark', () => {
+  const store = fixture();
+  store.initialize('empty');
+  const id = store.upsert({ nickname: 'Rival', names: ['RivalOne'], findNames: true }).players[0].id;
+  const file = (store as unknown as { file: string }).file;
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  saved.players[0].names.push('IlIlIl');
+  writeFileSync(file, JSON.stringify(saved));
+  assert.deepEqual(store.read().players[0].names, ['RivalOne', 'IlIlIl']);
+  const state = store.upsert({ id, nickname: 'Rival', note: 'edited here', names: ['RivalOne', 'IlIlIl'] });
+  assert.equal(state.players[0].findNames, true);
+  assert.equal(state.players[0].note, 'edited here');
 });

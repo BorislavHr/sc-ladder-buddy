@@ -7,6 +7,8 @@ import path from 'node:path';
 export type KnownPlayer = {
   id: string; nickname: string; group: string | null; note: string;
   names: string[]; createdAt: number; updatedAt: number; source?: 'korean' | 'foreigner';
+  /** Set in the Repalyzer ("Find their other names": new replays are checked for names that play like this player). Kept as it is here. */
+  findNames?: true;
 };
 export type KnownGroup = { id: string; name: string };
 export type KnownState = { schemaVersion: 1; initialized: boolean; players: KnownPlayer[]; groups: KnownGroup[]; updates?: 'applied' | 'declined';
@@ -16,6 +18,10 @@ const builtin = new Set(['korean', 'foreigner']);
 const maxPlayers = 10000;
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 export const nameKey = (value: string) => value.trim().normalize('NFKC').toLocaleLowerCase().replace(/\u0307/g, '');
+/**
+ * A barcode (only I, l and 1). Not offered here, but the Repalyzer lets the user add one to a player after a "Same
+ * player?" answer, so the list may have one.
+ */
 export const isBarcode = (value: string) => /^[Il1]+$/.test(value.trim());
 
 export function validateState(value: unknown): KnownState {
@@ -35,18 +41,19 @@ export function validateState(value: unknown): KnownState {
       !Array.isArray(raw.names) || raw.names.length > 200 ||
       typeof raw.createdAt !== 'number' || !Number.isFinite(raw.createdAt) ||
       typeof raw.updatedAt !== 'number' || !Number.isFinite(raw.updatedAt) ||
-      !(raw.source === undefined || raw.source === 'korean' || raw.source === 'foreigner'))
+      !(raw.source === undefined || raw.source === 'korean' || raw.source === 'foreigner') ||
+      !(raw.findNames === undefined || typeof raw.findNames === 'boolean'))
       throw new Error('Known Players JSON has an invalid player.');
     const names: string[] = [], used = new Set<string>();
     for (const alias of raw.names) {
-      if (typeof alias !== 'string' || !alias.trim() || alias.length > 120 || isBarcode(alias)) throw new Error('Known Players JSON has an invalid name.');
+      if (typeof alias !== 'string' || !alias.trim() || alias.length > 120) throw new Error('Known Players JSON has an invalid name.');
       const key = nameKey(alias);
       if (used.has(key)) throw new Error('Known Players JSON repeats a name.');
       used.add(key); names.push(alias.trim());
     }
     ids.add(raw.id);
     players.push({ id: raw.id, nickname: raw.nickname.trim(), group: raw.group, note: raw.note.trim(), names,
-      createdAt: raw.createdAt, updatedAt: raw.updatedAt, ...(raw.source ? { source: raw.source } : {}) });
+      createdAt: raw.createdAt, updatedAt: raw.updatedAt, ...(raw.source ? { source: raw.source } : {}), ...(raw.findNames === true ? { findNames: true as const } : {}) });
   }
   return { schemaVersion: 1, initialized: value.initialized, players, groups, ...(value.updates === 'applied' || value.updates === 'declined' ? { updates: value.updates } : {}),
     ...(typeof value.updatesVersion === 'string' && /^[0-9a-f]{8,64}$/.test(value.updatesVersion) ? { updatesVersion: value.updatesVersion } : {}) };
@@ -164,7 +171,7 @@ export class KnownPlayersStore {
       const index = players.findIndex(player => player.id === update.id);
       if (index < 0) { players.push({ ...update, createdAt: Date.now(), updatedAt: Date.now() }); continue; }
       const old = players[index];
-      if (old.source) { players[index] = { ...update, createdAt: old.createdAt, updatedAt: old.updatedAt }; continue; }
+      if (old.source) { players[index] = { ...update, createdAt: old.createdAt, updatedAt: old.updatedAt, ...(old.findNames ? { findNames: true as const } : {}) }; continue; }
       const used = new Set(old.names.map(nameKey));
       const extra = update.names.filter(name => !used.has(nameKey(name)));
       if (extra.length) players[index] = { ...old, names: [...old.names, ...extra].slice(0, 200), updatedAt: Date.now() };
@@ -195,7 +202,9 @@ export class KnownPlayersStore {
     const old = state.players.find(player => player.id === id);
     const player = validateState({ schemaVersion: 1, initialized: true, groups: state.groups,
       players: [{ id, nickname: value.nickname, group: value.group ?? null, note: value.note ?? '', names: value.names,
-        createdAt: old?.createdAt ?? Date.now(), updatedAt: Date.now() }] }).players[0];
+        createdAt: old?.createdAt ?? Date.now(), updatedAt: Date.now(),
+        // This app does not show "Find their other names": an edit here keeps what the Repalyzer set.
+        ...((value.findNames ?? old?.findNames) === true ? { findNames: true } : {}) }] }).players[0];
     state.players = old ? state.players.map(item => item.id === id ? player : item) : [...state.players, player];
     state.initialized = true;
     return this.save(state);

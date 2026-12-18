@@ -12,7 +12,7 @@ const MAX_NAMES = 200, MAX_GROUPS = 200, MAX_PLAYERS = 10_000;
 const keysOf = (player: KnownPlayer) => new Set(player.names.map(nameKey));
 /** Order of the fields and of the names does not count. */
 const sameContent = (a: KnownPlayer, b: KnownPlayer) => a.nickname === b.nickname && a.group === b.group && a.note === b.note
-  && a.names.length === b.names.length && b.names.every((name) => a.names.includes(name));
+  && (a.findNames === true) === (b.findNames === true) && a.names.length === b.names.length && b.names.every((name) => a.names.includes(name));
 
 /** The same person or group entered in both apps on its own: same name, and the other list does not have this id. */
 function sameOnes(mine: List, theirs: List, base: List | null, me: { mine: string | null; theirs: string | null }): Map<string, string> {
@@ -51,9 +51,10 @@ function mergePlayer(mine: KnownPlayer, theirs: KnownPlayer, base: KnownPlayer |
     names = [...theirs.names, ...mine.names].filter((name) => { const key = nameKey(name); return !before.has(key) || (m.has(key) && t.has(key)); });
   } else if (!mine.source !== !theirs.source) names = (mineFirst ? mine : theirs).names; // What you took off a provided player stays off.
   else names = [...theirs.names, ...mine.names];
-  const { source: _source, ...rest } = theirs;
+  const { source: _source, findNames: _findNames, ...rest } = theirs;
   return {
     ...rest, nickname: pick((p) => p.nickname), group: pick((p) => p.group), note: pick((p) => p.note),
+    ...(pick((p) => p.findNames === true) ? { findNames: true as const } : {}),
     names: [...new Map(names.map((name) => [nameKey(name), name])).values()].slice(0, MAX_NAMES),
     updatedAt: Math.max(mine.updatedAt, theirs.updatedAt), ...(mine.source && theirs.source ? { source: theirs.source } : {}),
   };
