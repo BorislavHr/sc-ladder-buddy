@@ -4,8 +4,8 @@ import { isBarcode, nameKey, KnownPlayersStore, type KnownGroup, type KnownPlaye
 
 const MAX_IMPORT = 4 * 1024 * 1024;
 
-/** A Known Player found by one of their names. */
-export type KnownMatch = { player: KnownPlayer; via: string };
+/** A Known Player found by one of their names. uncertain: by a barcode alone, which someone else can have on another server. */
+export type KnownMatch = { player: KnownPlayer; via: string; uncertain?: true };
 export type KnownPlayersView = {
   players: KnownPlayer[];
   groups: KnownGroup[];
@@ -51,15 +51,22 @@ export class KnownPlayers {
 
   /**
    * Who plays on a Battle.net account with these IDs, the one in the game first. That ID decides when it belongs to a Known
-   * Player; otherwise every player that another ID belongs to. A name that two players share tells nothing.
+   * Player; otherwise every player that another ID belongs to. A name that two players share tells nothing. A barcode
+   * counts only when no other ID tells, and is uncertain.
    */
   find(ids: string[]): KnownMatch[] {
+    const certain = this.owners(ids.filter((id) => !isBarcode(id)), ids[0]);
+    return certain.length ? certain : this.owners(ids.filter(isBarcode), ids[0]).map((match) => ({ ...match, uncertain: true as const }));
+  }
+
+  /** inGame: this ID decides alone when it belongs to someone. */
+  private owners(ids: string[], inGame: string | undefined): KnownMatch[] {
     const found = new Map<string, KnownMatch>();
-    for (const [i, name] of ids.entries()) {
+    for (const name of ids) {
       const owners = this.byName.get(nameKey(name));
       if (owners?.length !== 1) continue;
       const match = { player: owners[0], via: name };
-      if (i === 0) return [match];
+      if (name === inGame) return [match];
       if (!found.has(match.player.id)) found.set(match.player.id, match);
     }
     return [...found.values()];
@@ -75,7 +82,7 @@ export class KnownPlayers {
     const usable = new Map<string, string>();
     for (const name of [...account, ...others]) if (name.trim() && !isBarcode(name) && !usable.has(nameKey(name))) usable.set(nameKey(name), name.trim());
     const names = [...usable.values()];
-    let id = me !== null && this.nicknameOf(me) !== null ? me : this.find(account)[0]?.player.id;
+    let id = me !== null && this.nicknameOf(me) !== null ? me : this.find(account).find((match) => !match.uncertain)?.player.id;
     if (id === undefined) {
       const before = new Set(this.players.map((player) => player.id));
       this.run("upsert", { nickname, names: [] });

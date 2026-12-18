@@ -207,14 +207,15 @@
   const who=make('div',undefined,head);
   const name=make('h2',player.name,who,'live-name');make('span',` ${region(player.gateway)}`,name,'live-region');
   const facts=make('div',undefined,who,'live-facts');
-  for(const known of player.known)btn(`Known Player: ${known.nickname}`,()=>window.knownPlayers.edit(known.id),facts,'live-known').title=`Recognized by the ID ${known.via}. Press to see or edit.`;
+  for(const known of player.known)btn(known.uncertain?`Perhaps ${known.nickname}`:`Known Player: ${known.nickname}`,()=>window.knownPlayers.edit(known.id),facts,`live-known${known.uncertain?' uncertain':''}`).title=known.uncertain
+   ?`Only the barcode ${known.via} tells, and someone else can have the same one on another server. Press to see or edit.`:`Recognized by the ID ${known.via}. Press to see or edit.`;
   const tag=player.profile?.battleTag,from=window.countryName(player.profile?.country);
   if(tag)make('span',`Battle.net: ${tag}`,facts,'live-tag');
   if(from)make('span',from,facts,'live-country').title='The country set on their Battle.net account.';
   const other=player.alsoKnownAs;
   if(other.length)make('p',`Also known as ${other.slice(0,12).join(', ')}${other.length>12?` and ${other.length-12} more`:''}`,who,'live-aka');
-  for(const known of player.known)if(known.note)make('p',known.note,who,'live-note');
-  if(player.state!=='loading'&&!player.known.length)btn('Add to Known Players',()=>window.knownPlayers.add([player.name,...(player.profile?.accounts||[]).map(a=>a.toon)]),facts,'live-undo live-add');
+  for(const known of player.known)if(known.note)make('p',known.uncertain?`If this is ${known.nickname}: ${known.note}`:known.note,who,'live-note');
+  if(player.state!=='loading'&&!player.known.some(known=>!known.uncertain))btn('Add to Known Players',()=>window.knownPlayers.add([player.name,...(player.profile?.accounts||[]).map(a=>a.toon)]),facts,'live-undo live-add');
   if(askWho)btn('This is me',()=>void window.buddy.thisIsMe(ref(player)),make('div',undefined,head,'live-card-side'));
 
   if(player.state==='loading'){make('p','Looking up their accounts…',box,'muted');return box;}

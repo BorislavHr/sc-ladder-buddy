@@ -311,7 +311,8 @@ export async function discoverStarCraftPorts(): Promise<number[]> {
   const netstat = await discoverPortsWithNetstat(processIds);
   if (netstat.ports.length > 0) return netstat.ports;
 
-  const powershell = await discoverPortsWithPowerShell(processIds);
+  // Only when netstat itself fails: starting PowerShell is slow, and until you are logged in this runs every few seconds.
+  const powershell = netstat.completed ? { completed: false, ports: [] } : await discoverPortsWithPowerShell(processIds);
   if (powershell.ports.length > 0) return powershell.ports;
 
   if (netstat.completed || powershell.completed) {

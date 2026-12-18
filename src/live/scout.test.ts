@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { RankedHistoryMatch } from "../starcraft/api.js";
 import { LiveTracker, liveProfile, parseLiveKey, type LiveProfile } from "./live-tracker.js";
-import { chkTitle, LadderMaps, mapKey } from "./map-title.js";
+import { chkTitle, ladderMapFolders, LadderMaps, mapKey } from "./map-title.js";
 import { factsFromScrep, type ReplayFacts } from "./replay-facts.js";
 import { historyGame, matchSides, pageJobs, resolveMatchup, scoutCard, type HistoryGame, type ScoutedGame } from "./scout.js";
 import { ScoutService, type ScoutDependencies } from "./scout-service.js";
@@ -278,4 +278,14 @@ test("dodges in their other matchups are read too, at most 20 games of each, and
   assert.ok(calls.uploads.slice(0, 16).every((id) => id.startsWith("z")), "this matchup comes first");
   assert.ok(!calls.uploads.some((id) => id.startsWith("t")), "a matchup they hardly play is not read");
   assert.deepEqual(done.length?.mid, { wins: 30, losses: 0 });
+});
+
+test("ladder maps are looked for where Windows says Documents is, then in the usual places, each once", (t) => {
+  const before = process.env.SCR_LADDER_MAPS_DIR;
+  delete process.env.SCR_LADDER_MAPS_DIR;
+  t.after(() => { if (before !== undefined) process.env.SCR_LADDER_MAPS_DIR = before; });
+  const home = path.join("C:", "Users", "me"), ladder = (...parts: string[]) => path.join(...parts, "StarCraft", "Maps", "ladder");
+  const moved = path.join("D:", "My files");
+  assert.deepEqual(ladderMapFolders(moved, home, path.join(home, "OneDrive")), [ladder(moved), ladder(home, "Documents"), ladder(home, "OneDrive", "Documents")]);
+  assert.deepEqual(ladderMapFolders(path.join(home, "Documents"), home, ""), [ladder(home, "Documents")]);
 });

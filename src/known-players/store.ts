@@ -7,7 +7,7 @@ import path from 'node:path';
 export type KnownPlayer = {
   id: string; nickname: string; group: string | null; note: string;
   names: string[]; createdAt: number; updatedAt: number; source?: 'korean' | 'foreigner';
-  /** Set in the Repalyzer ("Find their other names": new replays are checked for names that play like this player). Kept as it is here. */
+  /** A setting of the Repalyzer, not used here. Kept as it is, so that a shared list does not lose it. */
   findNames?: true;
 };
 export type KnownGroup = { id: string; name: string };
@@ -15,13 +15,10 @@ export type KnownState = { schemaVersion: 1; initialized: boolean; players: Know
   /** Which provided update file was applied or declined (updatesVersion): a newer one bundled with the app is offered again. */
   updatesVersion?: string };
 const builtin = new Set(['korean', 'foreigner']);
-const maxPlayers = 10000;
+const maxPlayers = 10000, maxNames = 200;
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 export const nameKey = (value: string) => value.trim().normalize('NFKC').toLocaleLowerCase().replace(/\u0307/g, '');
-/**
- * A barcode (only I, l and 1). Not offered here, but the Repalyzer lets the user add one to a player after a "Same
- * player?" answer, so the list may have one.
- */
+/** A barcode (only I, l and 1). Not offered here, but a list shared with the Repalyzer may have one. */
 export const isBarcode = (value: string) => /^[Il1]+$/.test(value.trim());
 
 export function validateState(value: unknown): KnownState {
@@ -38,12 +35,13 @@ export function validateState(value: unknown): KnownState {
       typeof raw.nickname !== 'string' || !raw.nickname.trim() || raw.nickname.length > 80 ||
       !(raw.group === null || typeof raw.group === 'string' && groupIds.has(raw.group)) ||
       typeof raw.note !== 'string' || raw.note.length > 2000 ||
-      !Array.isArray(raw.names) || raw.names.length > 200 ||
+      !Array.isArray(raw.names) ||
       typeof raw.createdAt !== 'number' || !Number.isFinite(raw.createdAt) ||
       typeof raw.updatedAt !== 'number' || !Number.isFinite(raw.updatedAt) ||
       !(raw.source === undefined || raw.source === 'korean' || raw.source === 'foreigner') ||
       !(raw.findNames === undefined || typeof raw.findNames === 'boolean'))
       throw new Error('Known Players JSON has an invalid player.');
+    if (raw.names.length > maxNames) throw new Error(`A player can have at most ${maxNames} IDs; ${raw.nickname.trim()} would have ${raw.names.length}.`);
     const names: string[] = [], used = new Set<string>();
     for (const alias of raw.names) {
       if (typeof alias !== 'string' || !alias.trim() || alias.length > 120) throw new Error('Known Players JSON has an invalid name.');
@@ -73,7 +71,7 @@ export function updatePlayers(data: unknown): { upserts: KnownPlayer[]; deletedI
     }
     const source = raw.category === 'korean' || raw.category === 'foreigner' ? raw.category : undefined;
     ids.add(raw.id);
-    upserts.push({ id: raw.id, nickname: raw.name.trim().slice(0, 80), group: source ?? null, note: '', names: names.slice(0, 200), createdAt: 0, updatedAt: 0, ...(source ? { source } : {}) });
+    upserts.push({ id: raw.id, nickname: raw.name.trim().slice(0, 80), group: source ?? null, note: '', names: names.slice(0, maxNames), createdAt: 0, updatedAt: 0, ...(source ? { source } : {}) });
   }
   const deletedIds = Array.isArray(data.deletedIds) ? data.deletedIds.filter((id): id is string => typeof id === 'string') : [];
   return { upserts, deletedIds };
@@ -93,18 +91,22 @@ export class KnownPlayersStore {
     catch (error) {
       let restored: KnownState;
       try { restored = this.load(this.backup); } catch { throw error; }
-      const aside = path.join(path.dirname(this.file), `known-players.corrupt-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+      const aside = this.aside('corrupt');
       renameSync(this.file, aside);
       copyFileSync(this.backup, this.file);
       console.warn(`Known Players: the saved list could not be read (${error instanceof Error ? error.message : String(error)}); it was kept as ${path.basename(aside)} and the previous copy restored.`);
       return restored;
     }
   }
+  /** A name next to the list for a file to keep, for looking at or importing by hand. */
+  private aside(why: 'corrupt' | 'deleted'): string { return path.join(path.dirname(this.file), `known-players.${why}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`); }
   private save(state: KnownState): KnownState {
     const valid = validateState(state);
     mkdirSync(path.dirname(this.file), { recursive: true });
     // Keep the last good file; a corrupt one never replaces a good backup.
     if (existsSync(this.file)) { try { this.load(this.file); copyFileSync(this.file, this.backup); } catch { /* Keep the existing backup. */ } }
+    // The list was deleted: it starts anew, and the copy of the old one is not written over.
+    else if (existsSync(this.backup)) renameSync(this.backup, this.aside('deleted'));
     const temporary = this.file + '.' + randomUUID() + '.tmp';
     writeFileSync(temporary, JSON.stringify(valid, null, 2) + '\n', 'utf8');
     renameSync(temporary, this.file);
@@ -174,7 +176,7 @@ export class KnownPlayersStore {
       if (old.source) { players[index] = { ...update, createdAt: old.createdAt, updatedAt: old.updatedAt, ...(old.findNames ? { findNames: true as const } : {}) }; continue; }
       const used = new Set(old.names.map(nameKey));
       const extra = update.names.filter(name => !used.has(nameKey(name)));
-      if (extra.length) players[index] = { ...old, names: [...old.names, ...extra].slice(0, 200), updatedAt: Date.now() };
+      if (extra.length) players[index] = { ...old, names: [...old.names, ...extra].slice(0, maxNames), updatedAt: Date.now() };
     }
     // The same name must not sit on two players; the newer list wins for unedited entries.
     const owner = new Map<string, string>();
@@ -203,7 +205,7 @@ export class KnownPlayersStore {
     const player = validateState({ schemaVersion: 1, initialized: true, groups: state.groups,
       players: [{ id, nickname: value.nickname, group: value.group ?? null, note: value.note ?? '', names: value.names,
         createdAt: old?.createdAt ?? Date.now(), updatedAt: Date.now(),
-        // This app does not show "Find their other names": an edit here keeps what the Repalyzer set.
+        // An edit here keeps what the Repalyzer set.
         ...((value.findNames ?? old?.findNames) === true ? { findNames: true } : {}) }] }).players[0];
     state.players = old ? state.players.map(item => item.id === id ? player : item) : [...state.players, player];
     state.initialized = true;

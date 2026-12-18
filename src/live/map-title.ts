@@ -149,10 +149,14 @@ export function mapKey(name: string | null | undefined): string {
   return key;
 }
 
-/** Documents\StarCraft\Maps\ladder, also when OneDrive keeps the Documents folder (SCR_LADDER_MAPS_DIR overrides it for tests). */
-export function ladderMapFolders(home = os.homedir(), oneDrive = process.env.OneDrive): string[] {
+/**
+ * Documents\StarCraft\Maps\ladder. documents is where Windows says that folder is, as it can be moved; the usual place and
+ * OneDrive's are looked in as well (SCR_LADDER_MAPS_DIR overrides them all for tests).
+ */
+export function ladderMapFolders(documents?: string, home = os.homedir(), oneDrive = process.env.OneDrive): string[] {
   if (process.env.SCR_LADDER_MAPS_DIR) return [path.resolve(process.env.SCR_LADDER_MAPS_DIR)];
-  return [home, ...(oneDrive ? [oneDrive] : [])].map((root) => path.join(root, "Documents", "StarCraft", "Maps", "ladder"));
+  const folders = [...(documents ? [documents] : []), ...[home, ...(oneDrive ? [oneDrive] : [])].map((root) => path.join(root, "Documents"))];
+  return [...new Set(folders.map((folder) => path.join(folder, "StarCraft", "Maps", "ladder")))];
 }
 
 /** Finds the ladder map with a given MD5. Files are read again only when they change. */

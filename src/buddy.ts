@@ -18,8 +18,8 @@ const REPLAY_LOOK_MS = 5_000, REPLAY_WAIT_MS = 4 * 3_600_000;
 export type PlayerRef = { name: string; gateway: number };
 export type PlayerView = LivePlayer & {
   isMe: boolean;
-  /** Who plays here, by the Known Players list; via is the ID on this account that tells. */
-  known: Array<{ id: string; nickname: string; note: string; via: string }>;
+  /** Who plays here, by the Known Players list; via is the ID on this account that tells. uncertain: only a barcode tells. */
+  known: Array<{ id: string; nickname: string; note: string; via: string; uncertain?: true }>;
   /** Their other names that are not IDs on this Battle.net account. */
   alsoKnownAs: string[];
 };
@@ -85,7 +85,8 @@ export class Buddy {
   private nextCheckAt = 0;
   private gameId: string | null = null;
   private learnedGameId: string | null = null;
-  private scout: { key: string; status: ScoutStatus } | null = null;
+  /** withMine: your own profile was there, with your other IDs. */
+  private scout: { key: string; status: ScoutStatus; withMine: boolean } | null = null;
   private repairNote: string | null = null;
   private repairDone = false;
   private repairEndedAt = 0;
@@ -144,7 +145,7 @@ export class Buddy {
   /** For the question who you are. Asked again and again while it is open: you may still be logging in. */
   async setupInfo(): Promise<SetupInfo> {
     const account = await this.deps.live.ownAccount(), me = this.deps.known.nicknameOf(this.deps.settings.value.knownMe);
-    return { account, nickname: me ?? (account ? this.deps.known.find(account.ids.map((id) => id.name))[0]?.player.nickname ?? null : null) };
+    return { account, nickname: me ?? (account ? this.deps.known.find(account.ids.map((id) => id.name)).find((match) => !match.uncertain)?.player.nickname ?? null : null) };
   }
 
   /** You, for good: your account by ID and server, which no one else can have, and in Known Players by name. */
@@ -232,7 +233,7 @@ export class Buddy {
 
   private isKnownMe(player: LivePlayer): boolean {
     const { knownMe } = this.deps.settings.value;
-    return knownMe !== null && this.knownOf(player).some((match) => match.player.id === knownMe);
+    return knownMe !== null && this.knownOf(player).some((match) => match.player.id === knownMe && !match.uncertain);
   }
 
   /** The one player of the game that is you; nobody while it is not clear. A mark counts more than a name, which others can share. */
@@ -273,11 +274,13 @@ export class Buddy {
     // Without your own profile only your other IDs are missing, for your record against them; it is still being asked for.
     const mine = me.profile ?? { season: them.profile.season, buckets: [], accounts: [] };
     const key = `${game.id}|${playerKey(them)}`;
-    if (this.scout?.key === key && this.scout.status.state === "done") return;
+    const withMine = Boolean(me.profile);
+    // Done, unless your own profile came after it: your other IDs then still count.
+    if (this.scout?.key === key && this.scout.status.state === "done" && this.scout.withMine === withMine) return;
     const status = this.deps.scouts.status({
       gameId: game.id, name: them.name, gateway: them.gateway, profile: them.profile, me: { name: me.name, gateway: me.gateway, profile: mine },
     }, game);
-    this.scout = { key, status };
+    this.scout = { key, status, withMine };
   }
 
   // ---- For the Repalyzer ----
@@ -298,10 +301,10 @@ export class Buddy {
   private view(player: LivePlayer, me: LivePlayer | null): PlayerView {
     const known = player.state === "loading" ? [] : this.knownOf(player);
     const shown = new Set([...idsOf(player).map((id) => lower(id.toon)), ...known.map(({ player: p }) => lower(p.nickname))]);
-    const names = known.flatMap(({ player: p }) => p.names).filter((name) => !shown.has(lower(name)));
+    const names = known.flatMap(({ player: p, uncertain }) => (uncertain ? [] : p.names)).filter((name) => !shown.has(lower(name)));
     return {
       ...player, isMe: player === me,
-      known: known.map(({ player: { id, nickname, note }, via }) => ({ id, nickname, note, via })),
+      known: known.map(({ player: { id, nickname, note }, via, uncertain }) => ({ id, nickname, note, via, ...(uncertain ? { uncertain } : {}) })),
       alsoKnownAs: [...new Map(names.map((name) => [lower(name), name])).values()],
     };
   }

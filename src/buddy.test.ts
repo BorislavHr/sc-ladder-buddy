@@ -15,7 +15,7 @@ type Person = { id: string; nickname: string; note: string; names: string[] };
 const person = (id: string, ...names: string[]): Person => ({ id, nickname: id, note: "", names });
 
 /** A Buddy over made-up games. ids: every ID of each Battle.net account, the key being any one of them. */
-function setup(options: { self?: string[]; knownMe?: string; people?: Person[]; accounts?: string[][]; connection?: () => Promise<unknown>; starCraftRuns?: boolean; loggedIn?: string; broken?: string[] } = {}) {
+function setup(options: { self?: string[]; knownMe?: string; people?: Person[]; accounts?: string[][]; connection?: () => Promise<unknown>; starCraftRuns?: boolean; loggedIn?: string; broken?: string[]; wait?: () => Promise<void>; /** Every Known Player is found by a barcode alone. */ uncertain?: boolean } = {}) {
   let now = 100_000_000, guid = 0;
   const entries: CacheEntry[] = [{ key: `${base}/x`, createdAt: now, lastUsedAt: now }];
   if (options.loggedIn) entries.push({ key: `${base}/web-api/v2/aurora-profile-by-toon/${options.loggedIn}/30?request_flags=scr_mmtooninfo`, createdAt: now, lastUsedAt: now });
@@ -27,7 +27,7 @@ function setup(options: { self?: string[]; knownMe?: string; people?: Person[]; 
   const opened: Array<string | undefined> = [], looked: number[] = [], noted: Array<[number, string]> = [];
   const live = new LiveService({
     folder: ".", read: () => entries, currentPort: () => 5000, isStarCraftRunning: async () => options.starCraftRuns ?? false, now: () => now,
-    wait: async () => {},
+    wait: options.wait ?? (async () => {}),
     fetchProfile: async (name) => { if (options.broken?.includes(name)) throw new Error("HTTP 500"); return ({ matchmaked_current_season: 20, toons: (accounts.find((ids) => ids.includes(name)) ?? [name]).map((toon, i) => ({ toon, gateway_id: 30, guid: i })) }); },
   });
   const buddy = new Buddy({
@@ -36,7 +36,7 @@ function setup(options: { self?: string[]; knownMe?: string; people?: Person[]; 
     known: {
       nicknameOf: (id) => people.find((p) => p.id === id)?.nickname ?? null,
       setMe: (nickname, account, others) => { people.push({ ...person(nickname, ...account, ...others) }); return nickname; },
-      find: (ids) => people.flatMap((p): KnownMatch[] => { const via = ids.find((id) => p.names.includes(id)); return via ? [{ player: { ...p, group: null, createdAt: 0, updatedAt: 0 }, via }] : []; }),
+      find: (ids) => people.flatMap((p): KnownMatch[] => { const via = ids.find((id) => p.names.includes(id)); return via ? [{ player: { ...p, group: null, createdAt: 0, updatedAt: 0 }, via, ...(options.uncertain ? { uncertain: true as const } : {}) }] : []; }),
     },
     repalyzer: {
       app: { installed: true, look: async () => {}, open: async (file) => { opened.push(file); } },
@@ -169,6 +169,34 @@ test("the opponent is scouted also when your own profile cannot be loaded", asyn
   const other = setup({ self: ["30|me"], broken: ["Them"], people: [person("Rival", "Them")] });
   await other.play("Me", "Them");
   assert.equal(other.buddy.state().game?.players[1].known[0]?.nickname, "Rival");
+});
+
+test("your own profile coming after the card is finished is still given to the scout, once", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  let answers = false;
+  const broken = ["Me"], game = setup({ self: ["30|me"], broken, wait: () => new Promise((resolve) => { const look = () => (answers ? resolve() : setTimeout(look, 5)); look(); }) });
+  await game.play("Me", "Them");
+  game.scoutIs("done");
+  await game.second();
+  const asked = game.scouted.length;
+  await game.second();
+  assert.equal(game.scouted.length, asked);
+  broken.length = 0; answers = true;
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  await game.second();
+  await game.second();
+  assert.equal(game.scouted.length, asked + 1);
+  assert.deepEqual(game.scouted.at(-1)?.me.profile.accounts.map((a) => a.toon), ["Me", "MyAlt"]);
+});
+
+test("someone found by a barcode alone is marked uncertain, without that player's other names, and is never you", async () => {
+  const t = setup({ self: ["30|me"], uncertain: true, people: [person("Alice", "Them", "AliceMain")] });
+  await t.play("Me", "Them");
+  const them = t.buddy.state().game!.players[1];
+  assert.deepEqual([them.known, them.alsoKnownAs], [[{ id: "Alice", nickname: "Alice", note: "", via: "Them", uncertain: true }], []]);
+  const other = setup({ knownMe: "Alice", uncertain: true, people: [person("Alice", "Them")] });
+  await other.play("Me", "Them");
+  assert.deepEqual(other.buddy.state().game?.players.map((p) => p.isMe), [false, false]);
 });
 
 test("your Known Player is you on any of their IDs; a mark on a card counts more; Not me takes both back", async () => {

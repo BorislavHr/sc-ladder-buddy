@@ -72,6 +72,11 @@ test('a damaged list is set aside, the copy kept before the last change takes it
   assert.throws(() => store.read(), 'nothing readable is left: the error reaches the user');
   rmSync(file);
   assert.deepEqual(store.read().players, [], 'deleting the list resets it; the backup does not bring it back');
+  writeFileSync(file + '.backup', '{ the old list');
+  store.upsert({ nickname: 'New', names: ['new1'] });
+  store.upsert({ nickname: 'Newer', names: ['newer1'] });
+  const kept = readdirSync(directory).filter(name => name.startsWith('known-players.deleted-'));
+  assert.deepEqual(kept.map(name => readFileSync(path.join(directory, name), 'utf8')), ['{ the old list'], 'but it is kept, not written over');
 });
 
 test('a newer provided update is offered again after one was applied or declined, and adds players only to the lists in use', () => {
@@ -112,6 +117,7 @@ test('names given to a player leave anyone else, are not repeated, and cannot be
   assert.deepEqual(state.players.map(player => player.names), [['Own'], ['Second', 'SHARED', 'New']]);
   assert.throws(() => store.assign(['Fine', 'IlIl'], two.id), /usable name/);
   assert.throws(() => store.assign([], two.id), /usable name/);
+  assert.throws(() => store.assign(Array.from({ length: 200 }, (_, i) => `Many${i}`), two.id), /at most 200 IDs; Two would have 203/);
   assert.deepEqual(store.read().players[1].names, ['Second', 'SHARED', 'New']);
 });
 
@@ -127,7 +133,7 @@ test('the provided lists hold nicknames and IDs only: no Battle.net accounts, ac
   }
 });
 
-test('a list from the Repalyzer with a barcode name and "Find their other names" loads, and an edit here keeps the mark', () => {
+test('a list from the Repalyzer with a barcode name and its own setting loads, and an edit here keeps both', () => {
   const store = fixture();
   store.initialize('empty');
   const id = store.upsert({ nickname: 'Rival', names: ['RivalOne'], findNames: true }).players[0].id;

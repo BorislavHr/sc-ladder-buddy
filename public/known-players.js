@@ -8,7 +8,9 @@
   const builtinGroups = { korean: 'Korean', foreigner: 'Foreigner' };
   let state = null;
   // Kept while the window is closed, so a game that starts loading never throws away a half-edited player.
-  const ui = { tab: 'players', filter: 'all', query: '', selected: null, draft: null, limit: PAGE,
+  const ui = { tab: 'players', filter: 'all', query: '', selected: null, draft: null,
+    /** The player as the draft started from them: what differs is what you changed. */
+    base: null, limit: PAGE,
     /** How far down the list is scrolled. */
     listTop: 0,
     /** The IDs of one opponent, while you choose whose they are. */
@@ -59,7 +61,7 @@
     });
   }
   async function change(command, value) {
-    try { state = await window.buddy.knownPlayers(command, value); if (dialog.open) render(); return true; }
+    try { state = await window.buddy.knownPlayers(command, value); rebase(); if (dialog.open) render(); return true; }
     catch (error) { toast(reason(error), 'error'); return false; }
   }
 
@@ -74,15 +76,26 @@
     && a.names.length === b.names.length && a.names.every((name, index) => name === b.names[index]);
   const original = () => state.players.find(item => item.id === ui.selected) || null;
   const isDirty = () => {
-    const draft = ui.draft, saved = original();
+    const draft = ui.draft;
     if (!draft) return false;
-    return saved ? !sameDraft(draft, draftOf(saved)) : Boolean(draft.nickname.trim() || draft.names.length || draft.note.trim());
+    return ui.base ? !sameDraft(draft, ui.base) : Boolean(draft.nickname.trim() || draft.names.length || draft.note.trim());
   };
+  /** The player can have been changed in the Repalyzer meanwhile: the draft takes that over, and keeps what you changed. */
+  function rebase() {
+    const { draft, base } = ui, saved = original();
+    if (!draft || !base || !saved) return;
+    const now = draftOf(saved), has = (names, name) => names.some(item => key(item) === key(name));
+    for (const field of ['nickname', 'group', 'note']) if ((draft[field] || '').trim() === (base[field] || '').trim()) draft[field] = now[field];
+    const removed = base.names.filter(name => !has(draft.names, name)), added = draft.names.filter(name => !has(base.names, name));
+    draft.names = [...now.names.filter(name => !has(removed, name)), ...added.filter(name => !has(now.names, name))];
+    ui.base = now;
+  }
   function choose(id, seed) {
     const player = state.players.find(item => item.id === id);
     ui.tab = 'players'; ui.adding = null;
     ui.selected = player || id === 'new' ? id : null;
     ui.draft = player ? draftOf(player) : id === 'new' ? { id: null, nickname: '', group: null, names: [], note: '', ...seed } : null;
+    ui.base = player ? draftOf(player) : null;
   }
   /** Shows another player (none without an id); changes that are not saved are only dropped when you say so. */
   async function select(id, seed) {
@@ -217,7 +230,7 @@
     const discard = button(saved ? 'Discard changes' : 'Cancel', () => { choose(saved?.id); render(); }, footer, 'button ghost');
     if (saved) button('Delete player', async () => {
       if (!await confirmed('Delete this Known Player?', saved.nickname + ' will be removed from your list.', 'Delete')) return;
-      ui.selected = null; ui.draft = null;
+      ui.selected = null; ui.draft = null; ui.base = null;
       await change('remove', saved.id);
     }, footer, 'button danger');
 
@@ -236,8 +249,11 @@
       event.preventDefault();
       if (nameInput.value.trim()) addNames(nameInput.value);
       if (save.disabled) return;
+      // While you type, a change made in the Repalyzer is not shown yet.
+      try { state = await window.buddy.knownPlayers('read'); } catch (error) { toast(reason(error), 'error'); return; }
+      rebase();
       const before = new Set(state.players.map(player => player.id)), name = draft.nickname.trim();
-      if (!await change('upsert', { id: saved?.id, nickname: name, group: draft.group, names: draft.names, note: draft.note })) return;
+      if (!await change('upsert', { id: saved?.id, nickname: name, group: draft.group, names: draft.names, note: draft.note })) { if (dialog.open) render(); return; }
       choose(saved?.id || state.players.find(player => !before.has(player.id))?.id);
       if (dialog.open) render();
       toast('Saved ' + name + '.', 'success');
@@ -389,7 +405,7 @@
 
   // ---------- the window ----------
   function render() {
-    if (ui.selected && ui.selected !== 'new' && !original()) { ui.selected = null; ui.draft = null; }
+    if (ui.selected && ui.selected !== 'new' && !original()) { ui.selected = null; ui.draft = null; ui.base = null; }
     body.replaceChildren();
     if (state.error) el('p', 'Your saved list could not be read, so nobody is recognized. Import a copy under Lists & groups to replace it. (' + state.error + ')', body, 'kp-error');
     if (ui.adding) { renderAdding(el('div', undefined, body, 'kp-panel')); return; }
@@ -410,7 +426,7 @@
   }
   async function open(prepare) {
     try { state = await window.buddy.knownPlayers('read'); } catch (error) { toast(reason(error), 'error'); return false; }
-    prepare?.();
+    rebase(); prepare?.();
     if (!dialog.open) dialog.showModal();
     render();
     return true;

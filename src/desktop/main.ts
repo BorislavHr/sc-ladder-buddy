@@ -8,7 +8,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, Tray } from "
 import { Buddy, type PlayerRef, type SetupAnswer } from "../buddy.js";
 import { KnownPlayers } from "../known-players/known-players.js";
 import { LiveService } from "../live/live-service.js";
-import { LadderMaps } from "../live/map-title.js";
+import { LadderMaps, ladderMapFolders } from "../live/map-title.js";
 import { readReplayFacts } from "../live/replay-facts.js";
 import { ScoutService } from "../live/scout-service.js";
 import { ScoutStore } from "../live/scout-store.js";
@@ -24,6 +24,8 @@ import { DEFAULT_WINDOW, MIN_WINDOW, restoredWindowState } from "./window-state.
 
 const NAME = "SC Ladder buddy";
 const PAGE_ERROR_LIMIT = 50;
+/** A page that crashed is loaded again, but not over and over: this many times, with this long between two counting as a new start. */
+const RELOAD_LIMIT = 3, RELOAD_RESET_MS = 60_000, RELOAD_PAUSE_MS = 500;
 /** How often the player lists of both apps are compared; nothing is read while neither file changed. */
 const SYNC_MS = 2_000;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -44,7 +46,7 @@ let tray: Tray | null = null;
 function createBuddy(settings: SettingsFile, known: KnownPlayers): Buddy {
   // Without the file the scout still works; it only starts from nothing for a rematch.
   try { store = new ScoutStore(path.join(dataFolder, "scouted-games.sqlite")); } catch (error) { logDesktopError("Scouted games will not be kept:", error); }
-  const maps = new LadderMaps();
+  const maps = new LadderMaps(ladderMapFolders(app.getPath("documents")));
   return new Buddy({
     live: new LiveService({
       fetchProfile: (name, gateway) => getFullProfile(name, gateway as GatewayId),
@@ -67,7 +69,7 @@ function createBuddy(settings: SettingsFile, known: KnownPlayers): Buddy {
       barcodes: new BarcodeNotes(path.join(dataFolder, "barcodes.json")),
     },
     checkConnection: getGatewayStatus,
-    onState: (state) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("buddy:state", state); },
+    onState: (state) => { if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isCrashed()) mainWindow.webContents.send("buddy:state", state); },
   });
 }
 
@@ -140,12 +142,25 @@ function createWindow(settings: SettingsFile, byItself: boolean): BrowserWindow 
   window.webContents.on("console-message", (details) => {
     if (details.level === "error" && ++pageErrors <= PAGE_ERROR_LIMIT) console.error(`Page error: ${details.message} (${path.basename(details.sourceId)}:${details.lineNumber})`);
   });
-  void window.loadFile(path.join(root, "public", "index.html"));
+  const load = () => window.loadFile(path.join(root, "public", "index.html")).catch((error: unknown) => logDesktopError("The page could not be loaded:", error));
+  let reloads = 0, crashedAt = 0;
+  window.webContents.on("render-process-gone", (_event, { reason }) => {
+    if (reason === "clean-exit") return;
+    const now = Date.now();
+    reloads = now - crashedAt >= RELOAD_RESET_MS ? 1 : reloads + 1;
+    crashedAt = now;
+    console.error(`The page stopped (${reason})${reloads > RELOAD_LIMIT ? " again and again; it is not loaded again" : "; it is loaded again"}`);
+    if (reloads <= RELOAD_LIMIT) setTimeout(() => { if (!window.isDestroyed()) void load(); }, RELOAD_PAUSE_MS);
+  });
+  void load();
   return window;
 }
 
 function launch(): void {
   configureLogging(path.join(dataFolder, "logs"));
+  // An error nobody expected goes to the log. Electron would show it in a box over the game, and the next second has a new try.
+  process.on("uncaughtException", (error) => logDesktopError("Unexpected error:", error));
+  process.on("unhandledRejection", (error) => logDesktopError("Unexpected error:", error));
   const settings = new SettingsFile(path.join(dataFolder, "settings.json"));
   const known = new KnownPlayers(path.join(dataFolder, "known-players.json"), path.join(root, "data"));
   const current = (buddy = createBuddy(settings, known));

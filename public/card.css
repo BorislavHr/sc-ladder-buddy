@@ -27,6 +27,7 @@
 .live-known, .live-tag { padding:3px 10px; border:1px solid var(--border); border-radius:var(--radius-pill); font-size:var(--fs-md); font-weight:700; }
 .live-known { border-color:var(--accent-border); background:var(--accent-bg); color:var(--accent-text); }
 button.live-known:hover { border-color:var(--accent); }
+.live-known.uncertain { border-style:dashed; background:none; color:var(--text-soft); }
 .live-add { margin-left:0; }
 .live-note { margin:10px 0 0; padding:8px 12px; border-left:3px solid var(--accent); background:var(--surface); color:var(--text); font-size:var(--fs-lg); line-height:1.45; white-space:pre-line; overflow-wrap:anywhere; }
 .live-aka { margin:8px 0 0; color:var(--text-soft); line-height:1.45; overflow-wrap:anywhere; }

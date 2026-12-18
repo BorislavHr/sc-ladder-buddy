@@ -31,6 +31,20 @@ test("the ID in the game decides; other IDs on the account count when it is not 
   assert.deepEqual(who(known, "Both", "IlIlIl"), []);
 });
 
+test("a barcode in the list tells only when no other ID does, and then it is uncertain; it never makes someone you", (t) => {
+  const known = new KnownPlayers(folder(t), provided);
+  known.run("import", { schemaVersion: 1, initialized: true, groups: [], players: [] });
+  known.run("upsert", { nickname: "Alice", names: ["IIlIl1", "AliceMain"] });
+  known.run("upsert", { nickname: "Bob", names: ["RealBob"] });
+  const found = (...ids: string[]) => known.find(ids).map((match) => [match.player.nickname, match.uncertain ?? false]);
+  assert.deepEqual(found("IIlIl1", "RealBob"), [["Bob", false]], "the real ID counts more than the barcode in the game");
+  assert.deepEqual(found("IIlIl1", "AliceMain"), [["Alice", false]]);
+  assert.deepEqual(found("IIlIl1", "Stranger"), [["Alice", true]]);
+  assert.deepEqual(found("Stranger", "IIlIl1"), [["Alice", true]]);
+  const alice = known.view().players[0].id;
+  assert.notEqual(known.setMe("Nick", ["IIlIl1", "NickMain"], [], null), alice);
+});
+
 test("you are saved under your nickname: a new player, the one who has an ID of your account, or the one that is you already", (t) => {
   const known = new KnownPlayers(folder(t), provided);
   const me = known.setMe("Nick", ["Mine", "IlIlIl"], ["Typed", "mine"], null);

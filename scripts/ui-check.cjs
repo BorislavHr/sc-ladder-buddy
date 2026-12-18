@@ -182,6 +182,25 @@ async function check() {
   await until("the change made in the Repalyzer", async () => { const names = await here(); return names.includes("Yoshi") && !names.includes("Zelda"); });
   await run("document.querySelector('.kp-sync').scrollIntoView({ block: 'center' })");
   await picture("22-lists-same");
+  // A player that is open here changes there: the new details show, and saving an edit of the note keeps the new ID.
+  const inTheirs = (change) => { const list = JSON.parse(fs.readFileSync(theirs, "utf8")), one = list.players.find((p) => p.nickname === "Yoshi"); if (change) { change(one); one.updatedAt = Date.now(); fs.writeFileSync(theirs, JSON.stringify(list)); } return one; };
+  const chips = () => run("[...document.querySelectorAll('.kp-namechip-text')].map((e) => e.textContent).join()");
+  await run("window.knownPlayers.edit('user:2')");
+  await shows("YoshiID", "All changes saved");
+  await run("document.activeElement.blur()");
+  inTheirs((one) => one.names.push("SecondID"));
+  await until("the new ID", async () => (await chips()) === "YoshiID,SecondID");
+  await shows("All changes saved");
+  await run("document.querySelector('.kp-form textarea').focus()");
+  await fill(".kp-form textarea", "typed here");
+  inTheirs((one) => { one.names.push("ThirdID"); one.nickname = "Yoshi"; });
+  await until("the third ID in the list here", () => run("window.buddy.knownPlayers('read').then((s) => s.players.some((p) => p.names.includes('ThirdID')))"));
+  assert.equal(await run("document.querySelector('.kp-form textarea').value"), "typed here", "not redrawn while you type");
+  await press("Save player");
+  await shows("Saved Yoshi.", "All changes saved");
+  await until("the note in the Repalyzer", () => inTheirs().note === "typed here");
+  assert.deepEqual([...inTheirs().names].sort(), ["SecondID", "ThirdID", "YoshiID"]);
+  await lists();
   await run("document.querySelector('.kp-sync input').click()");
   await shows("Send players to the Repalyzer");
   await picture("10-lists");
@@ -250,6 +269,12 @@ async function check() {
   assert.deepEqual(errors, []);
 
   assert.equal(await beeps(), 3, "once per game");
+
+  // A page that crashes comes back by itself, with the game.
+  const back = new Promise((resolve) => window.webContents.once("did-finish-load", resolve));
+  window.webContents.forcefullyCrashRenderer();
+  await back;
+  await shows("Opponent: xSpeedlingx", "You: YourID (Europe)");
 
   // Closing the window ends the app, and the next start opens it in the same place.
   const bounds = window.getNormalBounds(), closed = new Promise((resolve) => window.once("closed", resolve));

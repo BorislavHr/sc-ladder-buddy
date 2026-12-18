@@ -64,7 +64,7 @@ test("a provided player stays provided until one app edits it, and a removed gro
   assert.deepEqual([merged.groups, merged.players[0].group], [[], null]);
 });
 
-test('"Find their other names", set in the Repalyzer, comes across and goes when it is turned off there', () => {
+test("a player's setting from the Repalyzer comes across, and goes when it is turned off there", () => {
   const base = list([player("x", ["X"])]);
   const on = mergeLists(list([player("x", ["X"])]), list([player("x", ["X"], { findNames: true, updatedAt: 2 })]), base);
   assert.equal(on.players[0].findNames, true);

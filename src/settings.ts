@@ -1,5 +1,5 @@
 // What the app remembers between starts, in settings.json in its data folder.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export type Settings = {
@@ -30,7 +30,13 @@ export class SettingsFile {
   readonly value: Settings;
   constructor(private readonly file: string) {
     let saved: Partial<Settings> = {};
-    try { saved = (JSON.parse(readFileSync(file, "utf8")) ?? {}) as Partial<Settings>; } catch { /* first start, or a damaged file: defaults */ }
+    try { saved = (JSON.parse(readFileSync(file, "utf8")) ?? {}) as Partial<Settings>; } catch (error) {
+      // No file is the first start. A damaged one is kept as settings.corrupt.json, as the next change writes over it.
+      if (existsSync(file)) {
+        console.warn("[settings] could not be read, so the defaults are used:", error);
+        try { copyFileSync(file, path.join(path.dirname(file), "settings.corrupt.json")); } catch { /* only a copy */ }
+      }
+    }
     this.value = { tracking: saved.tracking !== false, self: strings(saved.self), knownMe: typeof saved.knownMe === "string" ? saved.knownMe : null,
       previousPlayers: strings(saved.previousPlayers), setupDone: saved.setupDone === true,
       sound: saved.sound !== false, openWithStarCraft: saved.openWithStarCraft === true,
