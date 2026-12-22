@@ -12,7 +12,10 @@ contextBridge.exposeInMainWorld("buddy", {
   finishSetup: (answer: unknown) => ipcRenderer.invoke("buddy:finish-setup", answer),
   skipSetup: () => ipcRenderer.invoke("buddy:skip-setup"),
   mapPicture: (hash: string) => ipcRenderer.invoke("buddy:map-picture", hash),
-  setOption: (name: string, on: boolean) => ipcRenderer.invoke("buddy:set-option", name, on),
+  /** on: true or false, or the size for textSize. */
+  setOption: (name: string, on: unknown) => ipcRenderer.invoke("buddy:set-option", name, on),
+  version: () => ipcRenderer.invoke("buddy:version"),
+  openReleases: () => ipcRenderer.invoke("buddy:open-releases"),
   repairCache: () => ipcRenderer.invoke("buddy:repair-cache"),
   /** "open", "open-replay" (the game on the card) or "get" (its download page). */
   repalyzer: (command: string) => ipcRenderer.invoke("buddy:repalyzer", command),

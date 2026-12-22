@@ -69,11 +69,20 @@ async function check() {
   await press("Play");
   assert.equal(await beeps(), 1);
   await picture("18-settings");
+  // The text size: the choice, the keys, and back.
+  const zoom = () => window.webContents.getZoomFactor().toFixed(2);
+  const choose = (value) => run(`(() => { const s = document.getElementById("optionText"); s.value = "${value}"; s.dispatchEvent(new Event("change")); })()`);
+  const key = (keyCode) => window.webContents.sendInputEvent({ type: "keyDown", keyCode, modifiers: ["control"] });
+  await choose(130);
+  await until("larger text", async () => zoom() === "1.30");
+  key("="); await until("Ctrl and +", async () => zoom() === "1.50" && (await run("document.getElementById('optionText').value")) === "150");
+  key("="); key("-"); await until("Ctrl and -", async () => zoom() === "1.30");
+  key("0"); await until("Ctrl and 0", async () => zoom() === "1.00");
   await run("document.getElementById('closeSettings').click()");
 
   // The repair is always at hand; its message is checked in buddy.test.ts, as it depends on whether StarCraft runs here.
   await run("document.getElementById('helpButton').click()");
-  await shows("Games not showing up?", "Repair cache");
+  await shows("Games not showing up?", "Repair cache", `SC Ladder buddy ${require("../package.json").version}`, "See all versions");
   await picture("13-help");
   await run("document.getElementById('closeHelp').click()");
 
@@ -119,11 +128,22 @@ async function check() {
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.deepEqual(await fits(), [], "nothing is cut off in a narrow window");
   await picture("5-narrow");
+  assert.equal(await run("document.getElementById('connection').title"), "Connected");
+  await choose(150);
+  await until("the largest text", async () => zoom() === "1.50");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual(await fits(), [], "nor with the largest text");
+  await picture("23-narrow-largest");
+  window.setContentSize(1040, 1200);
+  await picture("24-largest");
+  await choose(100);
+  await until("the usual text", async () => zoom() === "1.00");
   window.setContentSize(1040, 840);
 
   // The game is over and its replay is there.
-  const ended = setInterval(() => window.webContents.send("buddy:state", { ...now, replaySaved: true }), 50);
-  await shows("The game is over and its replay is saved.");
+  const ended = setInterval(() => window.webContents.send("buddy:state", { ...now, over: true, replaySaved: true, newLists: true }), 50);
+  await shows("LAST GAME", "Last opponent: xSpeedlingx", "Played at", "The game is over and its replay is saved.");
+  assert.ok(await run("document.getElementById('knownPlayersButton').classList.contains('has-news')"));
   await press("Open in Repalyzer");
   await shows("It was not found on this PC.");
   await run("document.getElementById('closeRepalyzer').click()");
@@ -146,6 +166,29 @@ async function check() {
   await shows("Known Player: xSpeedlingx", "Goes mutalisk every game.");
   assert.ok(!(await text()).includes("Add to Known Players"));
   await picture("8-known-opponent");
+
+  // An ID that is typed but not added counts as a change; one that someone else has is said, and moves when you say so.
+  await run("document.getElementById('knownPlayersButton').click()");
+  await press("New player");
+  await fill(".kp-form input", "Speedy");
+  await fill("input[aria-label='Add an ID']", "LurkerEgg");
+  await shows("Unsaved changes");
+  await press("Save player");
+  await shows("Move this ID to Speedy?", '"LurkerEgg" is an ID of xSpeedlingx.');
+  await picture("25-move-id");
+  await press("Leave it with both");
+  await shows("Saved Speedy.", '"LurkerEgg" is also an ID of xSpeedlingx. While two players have the same ID, it recognizes neither of them.');
+  await picture("26-shared-id");
+  await run("document.querySelector('.kp-namechip-remove').click()");
+  await press("Save player");
+  await shows("No IDs yet.", "All changes saved");
+  await fill("input[aria-label='Add an ID']", "LurkerEgg");
+  await press("Save player");
+  await shows("Move this ID to Speedy?");
+  await press("Move to Speedy");
+  await until("the ID to move", () => run("window.buddy.knownPlayers('read').then((s) => { const has = (n) => s.players.find((p) => p.nickname === n).names.includes('LurkerEgg'); return has('Speedy') && !has('xSpeedlingx'); })"));
+  await shows("All changes saved");
+  await press("Close");
 
   // The whole list, and This is me there.
   await run("document.getElementById('knownPlayersButton').click()");

@@ -2,7 +2,7 @@
 // the replays of the matchup, newest first (dodges and game lengths), then also some of each
 // other matchup (dodges). It works while a game is being played, so it is held back: the first replays come quickly, the rest two at a time, one is parsed at a time at low priority, nothing is
 // kept but a short record per game, and it stops when another game starts.
-import type { RankedHistoryMatch } from "../starcraft/api.js";
+import { logReason, plainReason, type RankedHistoryMatch } from "../starcraft/api.js";
 import type { LiveProfile } from "./live-tracker.js";
 import type { ReplayFacts } from "./replay-facts.js";
 import { historyGame, matchupKey, pageJobs, PAGE_ROWS, raceCounts, REPLAY_DAYS, resolveMatchup, scoutCard, type HistoryGame, type Matchup, type ScoutCard, type ScoutedGame } from "./scout.js";
@@ -44,11 +44,6 @@ export type ScoutStatus = ScoutCard & {
 
 const lower = (value: string) => value.toLocaleLowerCase();
 const pause = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms).unref(); });
-/** Why something failed, for the log: never the answer itself, which can hold players' names. */
-function reason(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return /HTTP \d{3}/.exec(text)?.[0] ?? (error instanceof Error && error.name === "StarCraftApiError" ? "StarCraft did not answer" : text.split(":")[0].slice(0, 120));
-}
 
 async function pool<T>(items: T[], parallel: number, run: (item: T) => Promise<void>): Promise<void> {
   let next = 0;
@@ -135,14 +130,14 @@ class Scout {
         this.state = "done";
       } catch (error) {
         this.state = "error";
-        this.error = error instanceof Error ? error.message : String(error);
+        this.error = plainReason(error);
         this.lastFailure = error;
         this.retrying = start < MAX_STARTS;
       } finally {
         this.left = 0;
         this.save();
       }
-      if (!this.stopped && (this.missingPages || this.failed.size)) console.warn(`[scout] could not be read: ${this.missingPages} history pages, ${this.failed.size} replays (${reason(this.lastFailure)})`);
+      if (!this.stopped && (this.missingPages || this.failed.size)) console.warn(`[scout] could not be read: ${this.missingPages} history pages, ${this.failed.size} replays (${logReason(this.lastFailure)})`);
       if (!this.retrying) return;
       await this.wait(RESTART_MS);
     }

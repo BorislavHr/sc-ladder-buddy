@@ -24,6 +24,7 @@ export class KnownPlayers {
   private groups: KnownGroup[] = [];
   private byName = new Map<string, KnownPlayer[]>();
   private error: string | null = null;
+  private updates = { count: 0, pending: false };
   /** Goes up with every change. */
   revision = 0;
 
@@ -32,12 +33,18 @@ export class KnownPlayers {
     this.store = new KnownPlayersStore(file, provided);
     try {
       if (!this.store.read().initialized) { this.store.initialize("both"); this.store.applyUpdates(); }
+      this.store.learnGiven();
       this.load();
     } catch (error) {
       this.error = message(error);
       console.warn("[known players] the list could not be read:", error);
     }
   }
+
+  /** Newer provided lists came with the app and were neither taken nor skipped. */
+  get newLists(): boolean { return this.updates.pending; }
+  /** Calls run whenever the saved list was lost: what is missing in it then was not removed by you. */
+  whenLost(run: () => void): void { this.store.whenLost(run); }
 
   private load(): void {
     const { players, groups } = this.store.read();
@@ -47,6 +54,11 @@ export class KnownPlayers {
       const key = nameKey(name), owners = this.byName.get(key);
       if (owners) owners.push(player); else this.byName.set(key, [player]);
     }
+    this.updates = { count: 0, pending: false };
+    try {
+      const available = this.store.updatesAvailable();
+      if (available) this.updates = { count: available.count, pending: available.pending && available.count > 0 };
+    } catch (error) { console.warn("[known players] the newer lists could not be read:", error); }
   }
 
   /**
@@ -76,13 +88,14 @@ export class KnownPlayers {
 
   /**
    * Saves you as a Known Player with these names and returns the id. It is the player that is you already (me), or the one
-   * who has an ID of your own Battle.net account, or a new one. A name that someone else had becomes yours. Barcodes are left out.
+   * who has an ID of your own Battle.net account and this nickname, or a new one: someone else can have the same ID on another
+   * server. A name that someone else had becomes yours. Barcodes are left out.
    */
   setMe(nickname: string, account: string[], others: string[], me: string | null): string {
     const usable = new Map<string, string>();
     for (const name of [...account, ...others]) if (name.trim() && !isBarcode(name) && !usable.has(nameKey(name))) usable.set(nameKey(name), name.trim());
     const names = [...usable.values()];
-    let id = me !== null && this.nicknameOf(me) !== null ? me : this.find(account).find((match) => !match.uncertain)?.player.id;
+    let id = me !== null && this.nicknameOf(me) !== null ? me : this.find(account).find((match) => !match.uncertain && nameKey(match.player.nickname) === nameKey(nickname))?.player.id;
     if (id === undefined) {
       const before = new Set(this.players.map((player) => player.id));
       this.run("upsert", { nickname, names: [] });
@@ -96,12 +109,7 @@ export class KnownPlayers {
   }
 
   view(): KnownPlayersView {
-    let updates = { count: 0, pending: false };
-    try {
-      const available = this.store.updatesAvailable();
-      if (available) updates = { count: available.count, pending: available.pending && available.count > 0 };
-    } catch { /* the list itself cannot be read: error says so */ }
-    return { players: this.players, groups: this.groups, updates, error: this.error };
+    return { players: this.players, groups: this.groups, updates: this.updates, error: this.error };
   }
 
   /** The whole list as it is saved; the Repalyzer's has the same format. */
@@ -117,6 +125,7 @@ export class KnownPlayers {
       case "add-provided": this.store.addProvided(value as Provided); break;
       case "remove-provided": this.store.removeProvided(value as Provided); break;
       case "apply-updates": this.store.applyUpdates(); break;
+      case "decline-updates": this.store.declineUpdates(); break;
       case "add-group": this.store.addGroup(String(value)); break;
       case "rename-group": this.store.renameGroup(String(id), String(name)); break;
       case "remove-group": this.store.removeGroup(String(value)); break;

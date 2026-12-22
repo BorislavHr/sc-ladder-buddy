@@ -7,6 +7,7 @@ import path from "node:path";
 import { readCacheFolder, type CacheEntry } from "./blockfile.js";
 import { LiveTracker, liveProfile, ownIds, type LivePlayerRef, type LiveProfile, type OwnId } from "./live-tracker.js";
 import { readMapPicture } from "./map-picture.js";
+import { logReason, plainReason } from "../starcraft/api.js";
 
 export const CACHE_FOLDER_NAME = "blizzard_browser_cache";
 /** Where SC:R keeps its browser cache: %TEMP%\blizzard_browser_cache (SCR_BROWSER_CACHE_DIR overrides it for tests). */
@@ -150,9 +151,9 @@ export class LiveService {
       // The first failure is not shown: the second try is there in a moment.
       if (attempt > 1) {
         entry.state = "error";
-        entry.error = error instanceof Error ? error.message : String(error);
+        entry.error = plainReason(error);
         entry.retrying = pause !== undefined;
-        if (attempt === 2) console.warn("[live] a player's profile could not be loaded; it is tried again");
+        if (attempt === 2) console.warn(`[live] a player's profile could not be loaded; it is tried again (${logReason(error)})`);
       }
       if (pause === undefined) return;
       await this.wait(pause);

@@ -76,20 +76,25 @@ const mainRace = (counts: RaceShares): RaceLetter | null => {
 export type Matchup = { them: RaceLetter | null; me: RaceLetter | null; /** Told by the loading screen, not guessed from past games. */ confirmed: boolean };
 /**
  * Who plays which race. The loading screen plays one video per race, so it tells the races but not whose they are: one
- * race is a mirror, and two are given to the players by what each usually plays on that ID.
+ * race is a mirror, and two are given to the players by what each usually plays on that ID. With Random and a race, either of
+ * you can be the one who plays Random.
  */
 export function resolveMatchup(races: string[], settled: boolean, theirs: RaceShares, mine: RaceShares): Matchup {
   const guess: Matchup = { them: mainRace(theirs), me: mainRace(mine), confirmed: false };
   const seen = [...new Set(races)];
+  const share = (counts: RaceShares, race: RaceLetter) => (counts[race] + 0.5) / (counts.P + counts.T + counts.Z + 1.5);
   if (seen.includes("random")) {
-    // Random hides the player's race: only the other one is known.
-    const other = seen.map(raceLetter).find((race) => race) ?? null;
-    return { them: null, me: other ?? guess.me, confirmed: false };
+    const other = seen.map(raceLetter).find((race) => race);
+    if (!other) return { them: null, me: settled ? null : guess.me, confirmed: false };
+    // Who plays Random has played all races; the other one usually plays the race that is shown.
+    const spread = (counts: RaceShares) => 1 - Math.max(share(counts, "P"), share(counts, "T"), share(counts, "Z"));
+    const theyAre = share(mine, other) * spread(theirs), iAm = share(theirs, other) * spread(mine);
+    if (iAm >= 3 * theyAre) return { them: other, me: null, confirmed: true };
+    return { them: null, me: theyAre >= 3 * iAm ? other : null, confirmed: false };
   }
   const letters = seen.map(raceLetter).filter((race): race is RaceLetter => race !== null);
   if (letters.length === 1 && settled) return { them: letters[0], me: letters[0], confirmed: true };
   if (letters.length !== 2) return guess;
-  const share = (counts: RaceShares, race: RaceLetter) => (counts[race] + 0.5) / (counts.P + counts.T + counts.Z + 1.5);
   const [a, b] = letters;
   const ab = share(theirs, a) * share(mine, b), ba = share(theirs, b) * share(mine, a);
   const [them, me] = ab >= ba ? [a, b] : [b, a];

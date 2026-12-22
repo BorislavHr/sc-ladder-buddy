@@ -11,6 +11,8 @@
   const ui = { tab: 'players', filter: 'all', query: '', selected: null, draft: null,
     /** The player as the draft started from them: what differs is what you changed. */
     base: null, limit: PAGE,
+    /** An ID that is typed but not added yet. It counts as a change. */
+    typed: '',
     /** How far down the list is scrolled. */
     listTop: 0,
     /** The IDs of one opponent, while you choose whose they are. */
@@ -47,7 +49,7 @@
     toasts.showPopover();
     setTimeout(() => { item.remove(); if (!toasts.childElementCount) toasts.hidePopover(); }, TOAST_MS);
   }
-  function confirmed(title, message, label, keep = 'Cancel') {
+  function confirmed(title, message, label, keep = 'Cancel', look = 'button danger') {
     return new Promise(resolve => {
       const ask = el('dialog', undefined, document.body, 'confirmation');
       ask.setAttribute('aria-label', title);
@@ -55,7 +57,7 @@
       const actions = el('div', undefined, ask, 'dialog-actions');
       let accepted = false;
       const cancel = button(keep, () => ask.close(), actions);
-      button(label, () => { accepted = true; ask.close(); }, actions, 'button danger');
+      button(label, () => { accepted = true; ask.close(); }, actions, look);
       ask.onclose = () => { ask.remove(); resolve(accepted); };
       ask.showModal(); cancel.focus();
     });
@@ -78,6 +80,7 @@
   const isDirty = () => {
     const draft = ui.draft;
     if (!draft) return false;
+    if (ui.typed.trim()) return true;
     return ui.base ? !sameDraft(draft, ui.base) : Boolean(draft.nickname.trim() || draft.names.length || draft.note.trim());
   };
   /** The player can have been changed in the Repalyzer meanwhile: the draft takes that over, and keeps what you changed. */
@@ -92,7 +95,7 @@
   }
   function choose(id, seed) {
     const player = state.players.find(item => item.id === id);
-    ui.tab = 'players'; ui.adding = null;
+    ui.tab = 'players'; ui.adding = null; ui.typed = '';
     ui.selected = player || id === 'new' ? id : null;
     ui.draft = player ? draftOf(player) : id === 'new' ? { id: null, nickname: '', group: null, names: [], note: '', ...seed } : null;
     ui.base = player ? draftOf(player) : null;
@@ -187,22 +190,27 @@
     el('p', 'Every ID this person has played on. One of them on the opponent\'s Battle.net account is enough. Upper and lower case count as the same.', namesBox, 'kp-help');
     const chipBox = el('div', undefined, namesBox, 'kp-namechips');
     const addRow = el('div', undefined, namesBox, 'kp-addname');
-    const nameInput = el('input', undefined, addRow); nameInput.placeholder = 'Add an ID, then press Enter'; nameInput.setAttribute('aria-label', 'Add an ID'); nameInput.maxLength = 500;
+    const nameInput = el('input', undefined, addRow); nameInput.placeholder = 'Add an ID, then press Enter'; nameInput.setAttribute('aria-label', 'Add an ID'); nameInput.maxLength = 500; nameInput.value = ui.typed;
     button('Add', () => addNames(nameInput.value), addRow);
+    const sharing = el('p', undefined, namesBox, 'kp-hint kp-sharing');
     const hint = el('p', undefined, namesBox, 'kp-hint'); hint.setAttribute('role', 'status');
 
+    /** Who else has this ID. While two players have it, it recognizes neither. */
+    const sharedWith = name => (owners.get(key(name)) || []).filter(player => player.id !== draft.id);
     const drawNames = () => {
       chipBox.replaceChildren();
+      const shared = draft.names.filter(name => sharedWith(name).length);
+      sharing.hidden = !shared.length;
+      sharing.textContent = shared.map(name => '"' + name + '" is also an ID of ' + sharedWith(name).map(player => player.nickname).join(', ') + '.').join(' ') + ' While two players have the same ID, it recognizes neither of them.';
       if (!draft.names.length) el('span', 'No IDs yet. A player without IDs is never recognized.', chipBox, 'kp-muted');
       for (const name of draft.names) {
-        const others = (owners.get(key(name)) || []).filter(player => player.id !== draft.id);
-        const chip = el('span', undefined, chipBox, 'kp-namechip' + (others.length ? ' shared' : ''));
+        const chip = el('span', undefined, chipBox, 'kp-namechip' + (shared.includes(name) ? ' shared' : ''));
         el('span', name, chip, 'kp-namechip-text');
-        if (others.length) chip.title = 'Also an ID of ' + others.map(player => player.nickname).join(', ') + ': while both have it, it recognizes neither of them.';
         const remove = button('×', () => { draft.names = draft.names.filter(item => item !== name); drawNames(); refresh(); }, chip, 'kp-namechip-remove');
         remove.setAttribute('aria-label', 'Remove ' + name);
       }
     };
+    /** False when some of it cannot be used; the hint says why. */
     function addNames(raw) {
       const problems = [];
       for (const part of String(raw).split(/[\r\n,;]+/).map(value => value.trim()).filter(Boolean)) {
@@ -211,11 +219,13 @@
         else if (draft.names.some(name => key(name) === key(part))) problems.push('"' + part + '" is already on the list.');
         else draft.names.push(part);
       }
-      nameInput.value = '';
+      nameInput.value = ''; ui.typed = '';
       hint.textContent = problems.join(' ');
       drawNames(); refresh(); nameInput.focus();
+      return !problems.length;
     }
     nameInput.onkeydown = event => { if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); if (nameInput.value.trim()) addNames(nameInput.value); } };
+    nameInput.oninput = () => { ui.typed = nameInput.value; refresh(); };
     nameInput.onpaste = event => {
       const text = event.clipboardData?.getData('text') || '';
       if (/[\r\n,;]/.test(text)) { event.preventDefault(); addNames(text); }
@@ -247,14 +257,22 @@
     note.oninput = () => { draft.note = note.value; refresh(); };
     form.onsubmit = async event => {
       event.preventDefault();
-      if (nameInput.value.trim()) addNames(nameInput.value);
+      if (nameInput.value.trim() && !addNames(nameInput.value)) return;
       if (save.disabled) return;
       // While you type, a change made in the Repalyzer is not shown yet.
       try { state = await window.buddy.knownPlayers('read'); } catch (error) { toast(reason(error), 'error'); return; }
       rebase();
       const before = new Set(state.players.map(player => player.id)), name = draft.nickname.trim();
-      if (!await change('upsert', { id: saved?.id, nickname: name, group: draft.group, names: draft.names, note: draft.note })) { if (dialog.open) render(); return; }
-      choose(saved?.id || state.players.find(player => !before.has(player.id))?.id);
+      // IDs you just gave this player that someone else has.
+      const now = ownersByName(), others = id => (now.get(key(id)) || []).filter(player => player.id !== saved?.id);
+      const taken = draft.names.filter(id => !isBarcode(id) && others(id).length && !ui.base?.names.some(old => key(old) === key(id)));
+      const values = { id: saved?.id, nickname: name, group: draft.group, names: [...draft.names], note: draft.note };
+      const move = taken.length > 0 && await confirmed('Move ' + (taken.length === 1 ? 'this ID' : 'these IDs') + ' to ' + name + '?',
+        taken.map(id => '"' + id + '" is an ID of ' + others(id).map(player => player.nickname).join(', ') + '.').join(' ') + ' If both keep it, it recognizes neither of them.', 'Move to ' + name, 'Leave it with both', 'button');
+      if (!await change('upsert', values)) { if (dialog.open) render(); return; }
+      const id = saved?.id || state.players.find(player => !before.has(player.id))?.id;
+      if (move) await change('assign', { id, names: taken });
+      choose(id);
       if (dialog.open) render();
       toast('Saved ' + name + '.', 'success');
     };
@@ -326,8 +344,10 @@
     if (state.updates.pending) {
       const card = el('div', undefined, provided, 'kp-listcard update'), info = el('div', undefined, card);
       el('strong', 'Newer lists came with this version', info);
-      el('span', plural(state.updates.count, 'player') + ' with current IDs. Your own edits are kept.', info, 'kp-muted');
-      button('Update', async () => { if (await change('apply-updates')) toast('Provided lists updated.', 'success'); }, card, 'button');
+      el('span', plural(state.updates.count, 'player') + ' with current IDs. Your own edits are kept, and who you removed stays removed.', info, 'kp-muted');
+      const choice = el('div', undefined, card, 'kp-choice');
+      button('Skip', () => void change('decline-updates'), choice, 'button ghost');
+      button('Update', async () => { if (await change('apply-updates')) toast('Provided lists updated.', 'success'); }, choice, 'button');
     }
     const grid = el('div', undefined, provided, 'kp-cards');
     for (const [id, label, blurb] of [['korean', 'Korean progamers', 'Professional and top-ladder players from Korea.'], ['foreigner', 'Foreigner players', 'Notable players from outside Korea.']]) {

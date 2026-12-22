@@ -1,7 +1,7 @@
 // The saved Known Players list: people, every ID they are known to use, groups and notes, matched by name. The
 // Repalyzer's list has the same file format, so a list exported there can be imported here.
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 export type KnownPlayer = {
@@ -78,7 +78,13 @@ export function updatePlayers(data: unknown): { upserts: KnownPlayer[]; deletedI
 }
 const empty = (): KnownState => ({ schemaVersion: 1, initialized: false, players: [], groups: [] });
 export class KnownPlayersStore {
+  /** The saved list was missing, damaged or put back from its copy, so what is not in it was not removed by anyone. */
+  private lost = false;
+  private onLost: (() => void) | null = null;
   constructor(private readonly file: string, private readonly seedsDirectory: string) {}
+  /** Calls run whenever the saved list was lost, also when that was before this call. */
+  whenLost(run: () => void): void { this.onLost = run; if (this.lost) { this.lost = false; run(); } }
+  private noteLost(): void { if (this.onLost) this.onLost(); else this.lost = true; }
   private get backup(): string { return this.file + '.backup'; }
   private load(file: string): KnownState { return validateState(JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, '')) as unknown); }
   /**
@@ -86,9 +92,10 @@ export class KnownPlayersStore {
    * looked at by hand) and the copy kept before its last change takes its place. No file at all is an empty list.
    */
   read(): KnownState {
-    if (!existsSync(this.file)) return empty();
+    if (!existsSync(this.file)) { this.noteLost(); return empty(); }
     try { return this.load(this.file); }
     catch (error) {
+      this.noteLost();
       let restored: KnownState;
       try { restored = this.load(this.backup); } catch { throw error; }
       const aside = this.aside('corrupt');
@@ -104,9 +111,12 @@ export class KnownPlayersStore {
     const valid = validateState(state);
     mkdirSync(path.dirname(this.file), { recursive: true });
     // Keep the last good file; a corrupt one never replaces a good backup.
-    if (existsSync(this.file)) { try { this.load(this.file); copyFileSync(this.file, this.backup); } catch { /* Keep the existing backup. */ } }
+    if (existsSync(this.file)) { try { this.noteGiven(this.load(this.file)); copyFileSync(this.file, this.backup); } catch { /* Keep the existing backup. */ } }
     // The list was deleted: it starts anew, and the copy of the old one is not written over.
-    else if (existsSync(this.backup)) renameSync(this.backup, this.aside('deleted'));
+    else {
+      rmSync(this.givenFile, { force: true });
+      if (existsSync(this.backup)) renameSync(this.backup, this.aside('deleted'));
+    }
     const temporary = this.file + '.' + randomUUID() + '.tmp';
     writeFileSync(temporary, JSON.stringify(valid, null, 2) + '\n', 'utf8');
     renameSync(temporary, this.file);
@@ -118,6 +128,45 @@ export class KnownPlayersStore {
     if (!record(data) || data.schemaVersion !== 1 || data.group !== group || !Array.isArray(data.players)) throw new Error('Provided Known Players list is invalid.');
     return validateState({ schemaVersion: 1, initialized: true, groups: [], players: data.players }).players.map(player => ({ ...player, source: group }));
   }
+  // ---- What the provided lists gave: the names (nameKey) by player id, in a file of its own, as the list's format is shared
+  // with the Repalyzer. What was given and is no longer in the list was removed by you, and an update leaves it out ----
+  private get givenFile(): string { return this.file + '.provided'; }
+  private given(): Map<string, Set<string>> | null {
+    try {
+      const data = JSON.parse(readFileSync(this.givenFile, 'utf8')) as unknown;
+      return record(data) && record(data.players) ? new Map(Object.entries(data.players).map(([id, names]) => [id, new Set(Array.isArray(names) ? names.map(String) : [])])) : null;
+    } catch { return null; }
+  }
+  private saveGiven(given: Map<string, Set<string>>, ...lists: KnownPlayer[][]): void {
+    for (const player of lists.flat()) given.set(player.id, new Set([...(given.get(player.id) ?? []), ...player.names.map(nameKey)]));
+    try {
+      const temporary = this.givenFile + '.' + randomUUID() + '.tmp';
+      writeFileSync(temporary, JSON.stringify({ players: Object.fromEntries([...given].map(([id, names]) => [id, [...names]])) }) + '\n', 'utf8');
+      renameSync(temporary, this.givenFile);
+    } catch (error) { console.warn('Known Players: what the provided lists gave could not be saved:', error); }
+  }
+  /** The list as it is before a change: provided players can also have come from the Repalyzer or an imported list. */
+  private noteGiven(state: KnownState): void {
+    const given = this.given(), provided = state.players.filter(player => player.source);
+    if (given && provided.some(player => !given.has(player.id) || player.names.some(name => !given.get(player.id)!.has(nameKey(name))))) this.saveGiven(given, provided);
+  }
+  /** For a list from before this was kept: when it has the update that came with this version, that and the lists are what it was given. */
+  learnGiven(): void {
+    if (existsSync(this.givenFile) || !existsSync(this.updatesFile())) return;
+    const { version, upserts } = this.readUpdates(), state = this.read();
+    if (!state.initialized || state.updatesVersion !== version) return;
+    const lists = this.wantedLists(state), present = new Set(state.players.map(player => player.id));
+    const from = (players: KnownPlayer[]) => players.filter(player => present.has(player.id) || (player.source && lists.has(player.source)));
+    this.saveGiven(new Map(), from(this.seed('korean')), from(this.seed('foreigner')), state.updates === 'applied' ? from(upserts) : []);
+  }
+  /** Who has each name among the players that are your own or that you edited: a provided list never gives it to someone else. */
+  private yourNames(state: KnownState): Map<string, string> {
+    return new Map(state.players.filter(player => !player.source).flatMap(player => player.names.map(name => [nameKey(name), player.id] as const)));
+  }
+  private withoutYours(players: KnownPlayer[], state: KnownState): KnownPlayer[] {
+    const yours = this.yourNames(state);
+    return players.map(player => ({ ...player, names: player.names.filter(name => (yours.get(nameKey(name)) ?? player.id) === player.id) }));
+  }
   initialize(choice: 'korean' | 'foreigner' | 'both' | 'empty'): KnownState {
     const state = this.read();
     if (state.initialized) return state;
@@ -125,15 +174,22 @@ export class KnownPlayersStore {
     state.initialized = true;
     if (choice === 'korean' || choice === 'both') state.players.push(...this.seed('korean'));
     if (choice === 'foreigner' || choice === 'both') state.players.push(...this.seed('foreigner'));
-    return this.save(state);
+    const saved = this.save(state);
+    this.saveGiven(new Map(), state.players);
+    return saved;
   }
+  /** The whole list again, also the players of it that were deleted one by one. */
   addProvided(group: 'korean' | 'foreigner'): KnownState {
     if (!builtin.has(group)) throw new Error('Unknown provided list.');
     const state = this.read();
-    const ids = new Set(state.players.map(player => player.id));
-    state.players.push(...this.seed(group).filter(player => !ids.has(player.id)));
+    const ids = new Set(state.players.map(player => player.id)), seeds = this.seed(group);
+    state.players.push(...this.withoutYours(seeds.filter(player => !ids.has(player.id)), state));
     state.initialized = true;
-    return this.save(state);
+    const saved = this.save(state), given = this.given() ?? new Map<string, Set<string>>();
+    const updates = existsSync(this.updatesFile()) ? this.readUpdates().upserts : [];
+    for (const player of [...seeds, ...updates]) if (player.source === group && !ids.has(player.id)) given.delete(player.id);
+    this.saveGiven(given, seeds);
+    return saved;
   }
   removeProvided(group: 'korean' | 'foreigner'): KnownState {
     if (!builtin.has(group)) throw new Error('Unknown provided list.');
@@ -148,33 +204,36 @@ export class KnownPlayersStore {
     return { version: createHash('sha256').update(text).digest('hex').slice(0, 16), ...updatePlayers(JSON.parse(text.replace(/^\uFEFF/, '')) as unknown) };
   }
   /**
-   * The provided lists the update adds new players to: the ones in the list now (a list chosen alone stays alone), or both
-   * when the list has no provided players yet.
+   * The provided lists the update adds new players to: the ones in the list now (a list chosen alone stays alone, and a
+   * removed one stays away), or both when the list never had one.
    */
   private wantedLists(state: KnownState): Set<string> {
     const lists = new Set(state.players.map(player => player.source).filter((source): source is 'korean' | 'foreigner' => Boolean(source)));
-    return lists.size ? lists : new Set(builtin);
+    return lists.size || state.updatesVersion || existsSync(this.givenFile) ? lists : new Set(builtin);
+  }
+  /** What the update brings to this list. New players only for the lists in use and not ones you deleted; players already here whatever their list. */
+  private plan(state: KnownState): { version: string; deletedIds: string[]; upserts: KnownPlayer[]; given: Map<string, Set<string>> | null } {
+    const { version, upserts, deletedIds } = this.readUpdates(), lists = this.wantedLists(state), given = this.given();
+    const present = new Set(state.players.map(player => player.id));
+    return { version, deletedIds, given, upserts: upserts.filter(update => present.has(update.id) || (!given?.has(update.id) && (!update.source || lists.has(update.source)))) };
   }
   /** Players the update brings for the lists in use, its version, and whether it is new to this list (never applied or declined). */
   updatesAvailable(): { count: number; version: string; pending: boolean } | null {
     if (!existsSync(this.updatesFile())) return null;
-    const { version, upserts } = this.readUpdates(), state = this.read(), lists = this.wantedLists(state);
-    const ids = new Set(state.players.map(player => player.id));
-    return { count: upserts.filter(update => ids.has(update.id) || !update.source || lists.has(update.source)).length, version, pending: state.updatesVersion !== version };
+    const state = this.read(), { version, upserts } = this.plan(state);
+    return { count: upserts.length, version, pending: state.updatesVersion !== version };
   }
   applyUpdates(): KnownState {
-    const { version, upserts: all, deletedIds } = this.readUpdates();
-    const state = this.read(), dropped = new Set(deletedIds), lists = this.wantedLists(state);
-    // New players only for the lists in use; players already here are refreshed whatever their list.
-    const present = new Set(state.players.map(player => player.id));
-    const upserts = all.filter(update => present.has(update.id) || !update.source || lists.has(update.source));
+    const state = this.read(), { version, deletedIds, given, upserts: brought } = this.plan(state);
+    const dropped = new Set(deletedIds), upserts = this.withoutYours(brought, state);
     const players = state.players.filter(player => !dropped.has(player.id) || !player.source);
     for (const update of upserts) {
       const index = players.findIndex(player => player.id === update.id);
       if (index < 0) { players.push({ ...update, createdAt: Date.now(), updatedAt: Date.now() }); continue; }
       const old = players[index];
       if (old.source) { players[index] = { ...update, createdAt: old.createdAt, updatedAt: old.updatedAt, ...(old.findNames ? { findNames: true as const } : {}) }; continue; }
-      const used = new Set(old.names.map(nameKey));
+      // Of a player you edited, a name that was given before and is gone was taken off by you.
+      const used = new Set([...old.names.map(nameKey), ...(given?.get(old.id) ?? [])]);
       const extra = update.names.filter(name => !used.has(nameKey(name)));
       if (extra.length) players[index] = { ...old, names: [...old.names, ...extra].slice(0, maxNames), updatedAt: Date.now() };
     }
@@ -190,7 +249,9 @@ export class KnownPlayersStore {
     state.initialized = true;
     state.updates = 'applied';
     state.updatesVersion = version;
-    return this.save(state);
+    const saved = this.save(state);
+    this.saveGiven(this.given() ?? new Map(), saved.players.filter(player => player.source), brought);
+    return saved;
   }
   declineUpdates(): KnownState {
     const state = this.read();

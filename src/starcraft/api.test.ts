@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractRankedHistoryMatches, extractReplayUploads, isBlockedReplayHost, isGatewayStatusResponse, isRecognizableProfileResponse, parseNetstatListeningPorts, parseTasklistStarCraftProcessIds } from "./api.js";
+import { extractRankedHistoryMatches, extractReplayUploads, isBlockedReplayHost, isGatewayStatusResponse, isRecognizableProfileResponse, logReason, parseNetstatListeningPorts, parseTasklistStarCraftProcessIds, plainReason, StarCraftApiError } from "./api.js";
 
 test("parseTasklistStarCraftProcessIds finds only exact StarCraft.exe rows", () => {
   const output = [
@@ -67,4 +67,13 @@ test("history rows give the map and players; uploads give when and where, from e
 test("replays are never fetched from this PC or the local network", () => {
   for (const host of ["localhost", "127.0.0.1", "10.1.2.3", "192.168.0.1", "172.20.0.1", "169.254.1.1", "[::1]", "[::ffff:7f00:1]", "[fe80::1]"]) assert.equal(isBlockedReplayHost(host), true, host);
   for (const host of ["storage.googleapis.com", "8.8.8.8", "fcdn.example"]) assert.equal(isBlockedReplayHost(host), false, host);
+});
+
+test("the card says in plain words why StarCraft gave no answer, and the log never has the answer itself", () => {
+  const failed = new StarCraftApiError("api-request-failed", 'SC:R API request failed on verified port 5000: HTTP 500 Error: {"name":"Someone"}', 5000);
+  assert.equal(plainReason(failed), "StarCraft could not look it up");
+  assert.equal(plainReason(new StarCraftApiError("api-request-failed", "late", 5000, true)), "StarCraft took too long to answer");
+  assert.equal(plainReason(new StarCraftApiError("process-not-running", "x")), "StarCraft is not running");
+  assert.equal(plainReason(new TypeError("x is undefined")), "something unexpected went wrong");
+  assert.deepEqual([logReason(failed), logReason(new Error("Broken: Someone"))], ["HTTP 500", "Broken"]);
 });

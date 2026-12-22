@@ -2,6 +2,9 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+/** How large everything in the window is, in percent. */
+export const TEXT_SIZES = [100, 115, 130, 150];
+
 export type Settings = {
   /** Watching for ladder games: on unless you turned it off. */
   tracking: boolean;
@@ -21,6 +24,8 @@ export type Settings = {
   repalyzer: boolean;
   /** Keep the Known Players the same as the Repalyzer's. */
   syncPlayers: boolean;
+  /** One of TEXT_SIZES. */
+  textSize: number;
   window?: unknown;
 };
 
@@ -40,7 +45,8 @@ export class SettingsFile {
     this.value = { tracking: saved.tracking !== false, self: strings(saved.self), knownMe: typeof saved.knownMe === "string" ? saved.knownMe : null,
       previousPlayers: strings(saved.previousPlayers), setupDone: saved.setupDone === true,
       sound: saved.sound !== false, openWithStarCraft: saved.openWithStarCraft === true,
-      repalyzer: saved.repalyzer !== false, syncPlayers: saved.syncPlayers === true, window: saved.window };
+      repalyzer: saved.repalyzer !== false, syncPlayers: saved.syncPlayers === true,
+      textSize: TEXT_SIZES.includes(saved.textSize!) ? saved.textSize! : 100, window: saved.window };
   }
 
   save(changes: Partial<Settings>): void {

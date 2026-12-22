@@ -20,7 +20,7 @@ function setup(options: { self?: string[]; knownMe?: string; people?: Person[]; 
   const entries: CacheEntry[] = [{ key: `${base}/x`, createdAt: now, lastUsedAt: now }];
   if (options.loggedIn) entries.push({ key: `${base}/web-api/v2/aurora-profile-by-toon/${options.loggedIn}/30?request_flags=scr_mmtooninfo`, createdAt: now, lastUsedAt: now });
   const accounts = options.accounts ?? [["Me", "MyAlt"], ["Them", "Smurf"], ["Other"]];
-  const settings: Settings = { tracking: true, self: options.self ?? [], knownMe: options.knownMe ?? null, previousPlayers: [], setupDone: false, sound: true, openWithStarCraft: false, repalyzer: true, syncPlayers: false };
+  const settings: Settings = { tracking: true, self: options.self ?? [], knownMe: options.knownMe ?? null, previousPlayers: [], setupDone: false, sound: true, openWithStarCraft: false, repalyzer: true, syncPlayers: false, textSize: 100 };
   const people = options.people ?? [];
   const scouted: ScoutRequest[] = [], stopped: Array<string | null> = [], states: BuddyState[] = [];
   let scoutState: ScoutStatus["state"] = "history", replay: string | null = null;
@@ -34,6 +34,7 @@ function setup(options: { self?: string[]; knownMe?: string; people?: Person[]; 
     live, settings: { value: settings, save: (changes) => { Object.assign(settings, changes); } },
     scouts: { status: (request) => { scouted.push(request); return { state: scoutState } as ScoutStatus; }, stopOthers: (id) => { stopped.push(id); } },
     known: {
+      newLists: false,
       nicknameOf: (id) => people.find((p) => p.id === id)?.nickname ?? null,
       setMe: (nickname, account, others) => { people.push({ ...person(nickname, ...account, ...others) }); return nickname; },
       find: (ids) => people.flatMap((p): KnownMatch[] => { const via = ids.find((id) => p.names.includes(id)); return via ? [{ player: { ...p, group: null, createdAt: 0, updatedAt: 0 }, via, ...(options.uncertain ? { uncertain: true as const } : {}) }] : []; }),
@@ -292,10 +293,50 @@ test("the opponent is noted for the Repalyzer, and the game opens in it once Sta
   assert.equal(t.buddy.state().replaySaved, false, "the next game has its own");
 });
 
-test("without the option nothing is noted or looked for", async () => {
+test("without the option nothing is noted or offered; the replay still tells that the game is over", async () => {
   const t = setup({ self: ["30|me"] });
   t.settings.repalyzer = false;
   await t.play("Me", "Them");
+  t.replayIs("C:\\game.rep");
   for (let i = 0; i < 12; i += 1) await t.second();
-  assert.deepEqual([t.noted, t.looked, t.buddy.state().options.repalyzer], [[], [], false]);
+  const { over, replaySaved, options } = t.buddy.state();
+  assert.deepEqual([t.noted, over, replaySaved, options.repalyzer], [[], true, false, false]);
+});
+
+test("a game is over once its replay is saved, StarCraft is closed, or no game takes that long; the next one is not", async () => {
+  let running = true;
+  const t = setup({ self: ["30|me"], connection: async () => { if (!running) throw new StarCraftApiError("process-not-running", "no StarCraft.exe"); } });
+  const over = () => t.buddy.state().over;
+  assert.equal(over(), false, "no game");
+  await t.play("Me", "Them");
+  for (let i = 0; i < 20; i += 1) await t.second();
+  assert.equal(over(), false);
+  t.replayIs("C:\\game.rep");
+  for (let i = 0; i < 6; i += 1) await t.second();
+  assert.equal(over(), true);
+  t.replayIs(null);
+  await t.play("Me", "Other");
+  assert.equal(over(), false);
+  running = false;
+  for (let i = 0; i < 31; i += 1) await t.second();
+  assert.equal(over(), true, "closed");
+  running = true;
+  for (let i = 0; i < 6; i += 1) await t.second();
+  assert.equal(over(), true, "and it does not come back when StarCraft does");
+  await t.play("Me", "Them");
+  assert.equal(over(), false);
+  for (let i = 0; i < 4 * 3_600 + 1; i += 1) await t.second();
+  assert.equal(over(), true, "hours later");
+});
+
+test("Not me pressed by mistake: This is me brings your Known Player back, but not for the other player", async () => {
+  const t = setup({ self: ["30|me"], knownMe: "Nick", people: [person("Nick", "MyAlt")] });
+  await t.play("Me", "Them");
+  t.buddy.notMe({ name: "Me", gateway: 30 });
+  assert.equal(t.settings.knownMe, null);
+  t.buddy.thisIsMe({ name: "Me", gateway: 30 });
+  assert.deepEqual([t.settings.knownMe, t.buddy.state().you], ["Nick", { id: "Nick", nickname: "Nick" }]);
+  t.buddy.notMe({ name: "Me", gateway: 30 });
+  t.buddy.thisIsMe({ name: "Them", gateway: 30 });
+  assert.equal(t.settings.knownMe, null);
 });

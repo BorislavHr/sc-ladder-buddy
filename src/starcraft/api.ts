@@ -22,11 +22,29 @@ export class StarCraftApiError extends Error {
   constructor(
     public readonly state: StarCraftConnectionState,
     message: string,
-    public readonly port?: number
+    public readonly port?: number,
+    public readonly timedOut = false
   ) {
     super(message);
     this.name = "StarCraftApiError";
   }
+}
+
+/** Why StarCraft gave no answer, in words for the card. */
+export function plainReason(error: unknown): string {
+  if (!(error instanceof StarCraftApiError)) return "something unexpected went wrong";
+  switch (error.state) {
+    case "process-not-running": return "StarCraft is not running";
+    case "api-port-not-found": return "StarCraft is not logged in to Battle.net";
+    case "port-discovery-failed": return "Windows blocked the search for StarCraft's local connection";
+    default: return error.timedOut ? "StarCraft took too long to answer" : "StarCraft could not look it up";
+  }
+}
+
+/** Why something failed, for the log: never the answer itself, which can hold players' names. */
+export function logReason(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return /HTTP \d{3}/.exec(text)?.[0] ?? (error instanceof StarCraftApiError ? plainReason(error) : text.split(":")[0].slice(0, 120));
 }
 
 export type RankedHistoryPlayer = { name: string; race?: string; result?: string };
@@ -445,7 +463,7 @@ async function scrFetch(path: string): Promise<unknown> {
     throw new StarCraftApiError("api-request-failed",
       result.timedOut
         ? "StarCraft did not finish this request after an automatic retry. Please try again shortly."
-        : `SC:R API request failed after an automatic retry on port ${port}: ${result.reason}`, port);
+        : `SC:R API request failed after an automatic retry on port ${port}: ${result.reason}`, port, result.timedOut);
   }
   throw new Error("Unreachable SC:R request state");
 }

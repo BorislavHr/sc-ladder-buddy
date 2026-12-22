@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -53,6 +53,11 @@ test("the races of the loading screen go to the player who usually plays them", 
   assert.equal(resolveMatchup(["protoss"], false, z, p).confirmed, false, "the second video may still come");
   assert.equal(resolveMatchup(["protoss", "zerg"], true, none, none).confirmed, false, "nothing to tell them apart");
   assert.deepEqual(resolveMatchup(["random", "protoss"], true, z, p), { them: null, me: "P", confirmed: false });
+  const all = { P: 20, T: 18, Z: 22 }, t = { P: 0, T: 200, Z: 1 };
+  assert.deepEqual(resolveMatchup(["random", "terran"], true, t, all), { them: "T", me: null, confirmed: true }, "you play Random");
+  assert.deepEqual(resolveMatchup(["terran", "random"], true, all, t), { them: null, me: "T", confirmed: false }, "they do");
+  assert.deepEqual(resolveMatchup(["random", "terran"], true, t, t), { them: null, me: null, confirmed: false }, "either of you");
+  assert.deepEqual(resolveMatchup(["random"], true, all, all), { them: null, me: null, confirmed: false }, "both of you");
 });
 
 test("records count every ID of theirs in this matchup, and on this map", () => {
@@ -244,7 +249,7 @@ test("when nothing of their history comes, the card says so and starts again", a
   });
   scout.status(request, signals);
   await until(() => scout.status(request, signals).state === "error");
-  assert.deepEqual([scout.status(request, signals).error, scout.status(request, signals).retrying], ["no answer", true]);
+  assert.deepEqual([scout.status(request, signals).error, scout.status(request, signals).retrying], ["something unexpected went wrong", true]);
   works = true; go();
   await until(() => scout.status(request, signals).state === "done");
   const done = scout.status(request, signals);
@@ -288,4 +293,18 @@ test("ladder maps are looked for where Windows says Documents is, then in the us
   const moved = path.join("D:", "My files");
   assert.deepEqual(ladderMapFolders(moved, home, path.join(home, "OneDrive")), [ladder(moved), ladder(home, "Documents"), ladder(home, "OneDrive", "Documents")]);
   assert.deepEqual(ladderMapFolders(path.join(home, "Documents"), home, ""), [ladder(home, "Documents")]);
+});
+
+test("a damaged file of scouted games is put aside and a new one works, also at the next start", (t) => {
+  t.mock.method(console, "warn", () => {});
+  const folder = mkdtempSync(path.join(os.tmpdir(), "buddy-scouted-")), file = path.join(folder, "scouted-games.sqlite");
+  t.after(() => rmSync(folder, { recursive: true }));
+  writeFileSync(file, "x".repeat(5_000));
+  const store = new ScoutStore(file);
+  store.save([["one", { seconds: 600, players: ["A", "B"], playedAt: 1 }]]);
+  store.close();
+  const again = new ScoutStore(file);
+  assert.equal(again.count(), 1);
+  again.close();
+  assert.equal(readFileSync(`${file}.corrupt`, "utf8"), "x".repeat(5_000));
 });

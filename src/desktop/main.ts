@@ -1,6 +1,7 @@
 // The desktop app: one window that shows the state of the Buddy (src/buddy.ts). There is no server: the page is loaded
 // from disk and talks to this process through preload.cts. The window never takes focus by itself while you play. With
 // "Open when StarCraft starts" the app stays beside the clock without a window, and starts with Windows (--background).
+import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,13 +17,13 @@ import { REPALYZER_PAGE, RepalyzerApp } from "../repalyzer/app.js";
 import { BarcodeNotes } from "../repalyzer/barcode-notes.js";
 import { RepalyzerLists } from "../repalyzer/lists.js";
 import { SavedReplays } from "../repalyzer/saved-replay.js";
-import { SettingsFile } from "../settings.js";
+import { SettingsFile, TEXT_SIZES } from "../settings.js";
 import { fetchRankedMatchUpload, getFullProfile, getGatewayStatus, getLastSuccessfulStarCraftPort, getRankedHistory, getRankedMatchUploads, isStarCraftRunning, type GatewayId } from "../starcraft/api.js";
 import { configureLogging, logDesktopError } from "./logging.js";
 import { StarCraftWatch } from "./starcraft-watch.js";
 import { DEFAULT_WINDOW, MIN_WINDOW, restoredWindowState } from "./window-state.js";
 
-const NAME = "SC Ladder buddy";
+const NAME = "SC Ladder buddy", RELEASES_PAGE = "https://github.com/BorislavHr/sc-ladder-buddy/releases";
 const PAGE_ERROR_LIMIT = 50;
 /** A page that crashed is loaded again, but not over and over: this many times, with this long between two counting as a new start. */
 const RELOAD_LIMIT = 3, RELOAD_RESET_MS = 60_000, RELOAD_PAUSE_MS = 500;
@@ -94,8 +95,8 @@ async function exportKnownPlayers(known: KnownPlayers): Promise<boolean> {
   return Boolean(filePath);
 }
 
-/** byItself: opened because StarCraft started, so it must not take focus. */
-function createWindow(settings: SettingsFile, byItself: boolean): BrowserWindow {
+/** byItself: opened because StarCraft started, so it must not take focus. onTextSize: larger (1), smaller (-1) or as it was (0). */
+function createWindow(settings: SettingsFile, byItself: boolean, onTextSize: (step: number) => void): BrowserWindow {
   const areas = screen.getAllDisplays().map((display) => display.workArea);
   const restored = restoredWindowState(settings.value.window, areas);
   const window = new BrowserWindow({
@@ -113,6 +114,7 @@ function createWindow(settings: SettingsFile, byItself: boolean): BrowserWindow 
       nodeIntegration: false,
       // The card must be drawn when a game loads, also in a window that another one covers.
       backgroundThrottling: false,
+      zoomFactor: settings.value.textSize / 100,
       // The beep comes without a click.
       autoplayPolicy: "no-user-gesture-required",
     },
@@ -138,6 +140,17 @@ function createWindow(settings: SettingsFile, byItself: boolean): BrowserWindow 
   // The page is local and links nowhere.
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
+  // Without a menu these keys and Ctrl + mouse wheel do nothing by themselves.
+  window.webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown" || !input.control || input.alt) return;
+    const step = ({ "+": 1, "=": 1, "-": -1, "0": 0 } as Record<string, number>)[input.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    onTextSize(step);
+  });
+  window.webContents.on("zoom-changed", (_event, direction) => onTextSize(direction === "in" ? 1 : -1));
+  // Chromium remembers a zoom of its own for the page; the setting is the one that counts.
+  window.webContents.on("did-finish-load", () => window.webContents.setZoomFactor(settings.value.textSize / 100));
   let pageErrors = 0;
   window.webContents.on("console-message", (details) => {
     if (details.level === "error" && ++pageErrors <= PAGE_ERROR_LIMIT) console.error(`Page error: ${details.message} (${path.basename(details.sourceId)}:${details.lineNumber})`);
@@ -197,9 +210,22 @@ function launch(): void {
     throw new Error("Unknown Repalyzer action.");
   });
 
+  const version = (JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string }).version;
+  ipcMain.handle("buddy:version", () => version);
+  ipcMain.handle("buddy:open-releases", () => shell.openExternal(RELEASES_PAGE));
+  const setTextSize = (size: number) => {
+    settings.save({ textSize: size });
+    mainWindow?.webContents.setZoomFactor(size / 100);
+    current.tick();
+  };
+  const stepTextSize = (step: number) => {
+    const at = TEXT_SIZES.indexOf(settings.value.textSize) + step;
+    setTextSize(step ? TEXT_SIZES[Math.min(TEXT_SIZES.length - 1, Math.max(0, at))] : 100);
+  };
+
   const open = (byItself = false) => {
     if (!mainWindow) {
-      mainWindow = createWindow(settings, byItself);
+      mainWindow = createWindow(settings, byItself, stepTextSize);
       // Without a window nothing is read; only StarCraft is waited for, when that is wanted.
       mainWindow.on("focus", () => current.lookForRepalyzer());
       const syncing = setInterval(syncLists, SYNC_MS);
@@ -226,6 +252,7 @@ function launch(): void {
   ipcMain.handle("buddy:set-option", (_event, name: unknown, on: unknown) => {
     if (name === "sound") settings.save({ sound: on === true });
     else if (name === "repalyzer") settings.save({ repalyzer: on === true });
+    else if (name === "textSize" && TEXT_SIZES.includes(on as number)) setTextSize(on as number);
     else if (name === "openWithStarCraft") {
       startWithWindows(on === true);
       settings.save({ openWithStarCraft: on === true });

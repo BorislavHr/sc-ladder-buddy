@@ -41,6 +41,9 @@ Only 1v1 ladder games are shown.
 
 - **Beep when the opponent is ready** (on): a short beep, once per game.
 - **Open when StarCraft starts** (off): the app starts with Windows and waits beside the clock. When StarCraft starts, the window opens without taking the focus from the game. To quit, right-click the icon beside the clock.
+- **Text size**: larger for a screen further away. Ctrl and + or − work as well, and Ctrl+0 is the usual size.
+
+The number of your version is under **Help**, with a link to all versions.
 
 ### Known Players
 
@@ -56,7 +59,7 @@ The [Repalyzer](https://starkraftika.com/repalyzer) is my free app for going thr
 
 ## What it reads, sends and keeps
 
-- **Reads** what StarCraft saved on your PC: its browser cache (`%TEMP%\blizzard_browser_cache`) and the ladder maps in your Documents. It asks StarCraft itself, through the local connection the game opens on your PC, for profiles and match history.
+- **Reads** what StarCraft saved on your PC: its browser cache (`%TEMP%\blizzard_browser_cache`), the ladder maps in your Documents, and when the last replay saved there was played, to tell that a game is over. It asks StarCraft itself, through the local connection the game opens on your PC, for profiles and match history.
 - **Does not touch the game**: it does not read the game's memory, change its files or press anything for you.
 - **Downloads** your opponent's recent ladder replays through the links StarCraft gives, reads only how long each was and who played, and keeps no replay.
 - **Sends nothing** about you anywhere. There is no account, tracking or server of mine.

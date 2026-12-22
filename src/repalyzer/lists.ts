@@ -30,12 +30,15 @@ export class RepalyzerLists {
   private syncedAt: number | null = null;
   private error: string | null = null;
   private retryAt = 0;
+  /** The list here was lost: how both lists were the last time tells nothing about what was removed. */
+  private baseLost = false;
 
   /** repalyzerFolder and ownFolder: the data folders of both apps. */
   constructor(private readonly known: KnownPlayers, private readonly repalyzerFolder: string, private readonly ownFolder: string, private readonly me: Me, on: boolean, private readonly now = Date.now) {
     this.theirFile = path.join(repalyzerFolder, "known-players.json");
     this.baseFile = path.join(ownFolder, "known-players.synced.json");
     this.on = on;
+    known.whenLost(() => this.forgetBase());
   }
 
   view(): ListsView { return { found: existsSync(this.theirFile), sync: this.on, syncedAt: this.syncedAt, error: this.error }; }
@@ -84,6 +87,11 @@ export class RepalyzerLists {
     }
   }
 
+  private forgetBase(): void {
+    this.baseLost = true; this.seen = "";
+    try { rmSync(this.baseFile, { force: true }); } catch { /* not used, and written over the next time */ }
+  }
+
   private exchange(): boolean {
     const mine = this.known.read(), before = this.stamp(), theirs = this.theirs(), base = this.base();
     const merged = mergeLists(mine, theirs, base, { mine: this.me.get(), theirs: this.theirMe() });
@@ -95,6 +103,7 @@ export class RepalyzerLists {
     mkdirSync(this.ownFolder, { recursive: true });
     writeFileSync(`${this.baseFile}.tmp`, JSON.stringify({ schemaVersion: 1, initialized: true, players: merged.players, groups: merged.groups }), "utf8");
     renameSync(`${this.baseFile}.tmp`, this.baseFile);
+    this.baseLost = false;
     this.seen = this.stamp();
     this.syncedAt = this.now();
     this.error = null;
@@ -141,7 +150,7 @@ export class RepalyzerLists {
       return typeof id === "string" && id ? id : null;
     } catch { return null; }
   }
-  private base(): List | null { try { return validateState(json(this.baseFile)); } catch { return null; } }
+  private base(): List | null { if (this.baseLost) return null; try { return validateState(json(this.baseFile)); } catch { return null; } }
   /** Changes when either list does. */
   private stamp(): string {
     const file = statSync(this.theirFile, { throwIfNoEntry: false });

@@ -15,6 +15,8 @@
  /** Word joiners (U+2060) keep the two numbers on one line. */
  const record=(w,l)=>`${w}\u2060–\u2060${l}`;
  const clock=ms=>new Date(ms).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+ /** When a game that is over was: the day too, when it was not today. */
+ const playedAt=ms=>{const at=new Date(ms),today=at.toDateString()===new Date().toDateString();return at.toLocaleString([],{...(today?{}:{day:'numeric',month:'short'}),hour:'2-digit',minute:'2-digit'});};
  /** Names of only I, l and 1 get the font that tells them apart. */
  const isBarcode=name=>/^[Il1]+$/.test(name);
  const allIds=new Set();
@@ -46,6 +48,9 @@
   try{await window.buddy.setOption(name,event.target.checked);}
   catch(error){$('settingsNote').textContent=reason(error);draw();}
  };
+ $('optionText').onchange=async event=>{try{await window.buddy.setOption('textSize',Number(event.target.value));}catch(error){$('settingsNote').textContent=reason(error);draw();}};
+ $('openReleases').onclick=()=>void window.buddy.openReleases();
+ void window.buddy.version().then(version=>{$('version').textContent=`SC Ladder buddy ${version}`;});
  window.buddy.onState(next=>{state=next;draw();});
  void window.buddy.getState().then(first=>{state??=first;draw();});
 
@@ -95,10 +100,15 @@
   const game=state.game;
   if(state.ready&&readyId!==undefined&&state.ready!==readyId&&state.options.sound)beep();
   readyId=state.ready||readyId||null;
-  $('optionSound').checked=state.options.sound;$('optionOpen').checked=state.options.openWithStarCraft;$('optionRepalyzer').checked=state.options.repalyzer;
+  $('optionSound').checked=state.options.sound;$('optionOpen').checked=state.options.openWithStarCraft;$('optionRepalyzer').checked=state.options.repalyzer;$('optionText').value=String(state.options.textSize);
   tracking.checked=state.tracking;
   $('connection').dataset.state=state.tracking?state.connection.state:'checking';
   $('connectionText').textContent=state.tracking?state.connection.title:'Paused';
+  $('connection').title=state.tracking?state.connection.title:'Paused';
+  $('knownPlayersButton').classList.toggle('has-news',state.newLists);
+  $('knownPlayersButton').title=state.newLists?'Newer player lists came with this version: see Lists & groups.':'';
+  $('eyebrow').textContent=!state.tracking?'PAUSED':game&&state.over?'LAST GAME':'LIVE';
+  $('eyebrow').classList.toggle('is-past',!state.tracking||Boolean(game&&state.over));
   drawNotice();
   $('helpNote').textContent=state.repairNote||'';
   $('helpRepair').disabled=state.repairNote==='Repairing…';
@@ -116,8 +126,8 @@
   }
   const players=game.players,opponents=players.filter(p=>!p.isMe);
   const mine=players.length-opponents.length===1?players.find(p=>p.isMe):null;
-  title.textContent=mine&&opponents.length===1?`Opponent: ${opponents[0].name}`:players.length?`Players: ${players.map(p=>p.name).join(' vs ')}`:'Game loading';
-  lead.textContent=`Loading screen at ${clock(game.startedAt)}${mine?' · You: ':''}`;
+  title.textContent=mine&&opponents.length===1?`${state.over?'Last opponent':'Opponent'}: ${opponents[0].name}`:players.length?`Players: ${players.map(p=>p.name).join(' vs ')}`:'Game loading';
+  lead.textContent=`${state.over?`Played at ${playedAt(game.startedAt)}`:`Loading screen at ${clock(game.startedAt)}`}${mine?' · You: ':''}`;
   if(mine){make('span',mine.name,lead,isBarcode(mine.name)?'barcode':'');lead.append(` (${region(mine.gateway)})`);}
   if(mine)btn('Not me',()=>void window.buddy.notMe(ref(mine)),lead,'live-undo').title='Marked as you by mistake? Press to take it back.';
   if(!players.length){make('p','Waiting for the loading screen to look up the players…',body,'muted');return;}
@@ -219,7 +229,7 @@
   if(askWho)btn('This is me',()=>void window.buddy.thisIsMe(ref(player)),make('div',undefined,head,'live-card-side'));
 
   if(player.state==='loading'){make('p','Looking up their accounts…',box,'muted');return box;}
-  if(player.state==='error'){make('p',`Their profile could not be loaded. ${player.retrying?'Trying again… ':''}(${player.error||'unknown error'})`,box,'error-text');return box;}
+  if(player.state==='error'){make('p',`Their profile could not be loaded: ${player.error||'something unexpected went wrong'}.${player.retrying?' Trying again…':''}`,box,'error-text');return box;}
   const accounts=player.profile?.accounts||[];
   const isPlaying=a=>lower(a.toon)===lower(player.name)&&a.gateway===player.gateway;
   const active=accounts.filter(a=>a.best>0||a.gamesLastWeek>0||isPlaying(a)),rest=accounts.length-active.length;
@@ -269,11 +279,12 @@
   make('h3',c.map?`${mu} on ${c.map}`:mu,head);
   if(!m.confirmed&&m.them)make('span',`if they play ${RACE_NAMES[m.them]}, as usual`,head,'muted').title='The loading screen has not shown the races yet, or they do not tell who plays which.';
   if(!m.them)make('span','their race is not known, so all their races count',head,'muted');
+  if(m.them&&!m.me&&m.confirmed)make('span','you play Random, so their games against every race count',head,'muted');
   if(c.offRace){
    const off=make('p',`Off-race: usually ${RACE_NAMES[c.offRace.usual]} (${percent(c.offRace.share,1)} of their games), playing ${RACE_NAMES[m.them]} now`,box,'live-offrace');
    off.title=`From ${c.offRace.games} ladder games on all their IDs.`;
   }
-  if(c.state==='error'){make('p',`Their history could not be loaded. ${c.retrying?'Trying again… ':''}(${c.error||'unknown error'})`,box,'error-text');return section;}
+  if(c.state==='error'){make('p',`Their history could not be loaded: ${c.error||'something unexpected went wrong'}.${c.retrying?' Trying again…':''}`,box,'error-text');return section;}
   const facts=make('div',undefined,box,'live-scout-facts');
   const fact=(label,value,detail,cls)=>{const f=make('div',undefined,facts,`live-fact${cls?` ${cls}`:''}`);make('span',label,f,'live-fact-label');make('strong',value,f);if(detail)make('span',detail,f,'live-fact-detail');return f;};
   const tally=(label,t,none)=>fact(label,total(t)?record(t.wins,t.losses):none,total(t)?`${percent(t.wins,total(t))} won`:null).title='Their ladder games this season and last, on every ID, up to the latest 300 per ID and season. Dodged games count.';

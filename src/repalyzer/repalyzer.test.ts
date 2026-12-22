@@ -151,3 +151,30 @@ test("the Repalyzer gets the replay as a program argument; when it is missing it
   await app.open("C:\\a b.rep"); await app.open();
   assert.deepEqual(started, [[process.execPath, ["C:\\a b.rep"]], [process.execPath, []]]);
 });
+
+test("a list here that got lost removes nobody in the Repalyzer, and what it has comes back", (t) => {
+  t.mock.method(console, "warn", () => {});
+  for (const how of ["deleted", "damaged", "deleted while the app runs", "damaged beyond repair, then imported"]) {
+    const a = apps(t), file = path.join(a.ownFolder, "known-players.json");
+    writeFileSync(a.theirFile, JSON.stringify(a.empty));
+    a.make().setSync(true);
+    for (const nickname of ["One", "Two", "Three"]) a.known.run("upsert", { nickname, names: [`${nickname}ID`] });
+    let known = a.known, lists = a.make(true);
+    lists.sync();
+    assert.deepEqual(a.names(a.theirs()), ["One", "Three", "Two"]);
+    if (how.startsWith("deleted")) rmSync(file); else writeFileSync(file, "{ half");
+    if (how.includes("beyond")) rmSync(`${file}.backup`);
+    if (how.includes("runs")) known.run("upsert", { nickname: "Four", names: ["FourID"] });
+    else {
+      known = new KnownPlayers(file, path.resolve("data"));
+      lists = new RepalyzerLists(known, a.theirFolder, a.ownFolder, { get: () => null, set: () => {} }, true);
+      if (how.includes("beyond")) known.run("import", a.empty);
+    }
+    lists.sync();
+    for (const list of [known, a.theirs()]) for (const name of ["One", "Two", "Three"]) assert.ok(a.names(list).includes(name), `${how}: ${name}`);
+    // From then on removals count again.
+    known.run("remove", known.view().players.find((p) => p.nickname === "Two")!.id);
+    lists.sync();
+    assert.ok(!a.names(a.theirs()).includes("Two"), how);
+  }
+});

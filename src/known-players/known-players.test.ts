@@ -86,3 +86,75 @@ test("a list that cannot be read is told and not written over, and an import tak
   known.run("import", { schemaVersion: 1, initialized: true, groups: [], players: [] });
   assert.equal(known.view().error, null);
 });
+
+/** The app with lists that are newer than the ones this list was made with. */
+function nextVersion(t: TestContext, file: string, change: (data: { upserts: Array<{ id: string; name: string; category: string; aliases: Array<{ toon: string }> }> }) => void = () => {}): KnownPlayers {
+  const newer = mkdtempSync(path.join(os.tmpdir(), "buddy-lists-"));
+  t.after(() => rmSync(newer, { recursive: true }));
+  for (const name of ["known-korean.json", "known-foreigner.json"]) writeFileSync(path.join(newer, name), readFileSync(path.join(provided, name)));
+  const data = JSON.parse(readFileSync(path.join(provided, "aka-updates.json"), "utf8"));
+  data.version = "newer";
+  change(data);
+  writeFileSync(path.join(newer, "aka-updates.json"), JSON.stringify(data));
+  return new KnownPlayers(file, newer);
+}
+const updated = new Set((JSON.parse(readFileSync(path.join(provided, "aka-updates.json"), "utf8")) as { upserts: Array<{ id: string }> }).upserts.map((u) => u.id));
+
+for (const legacy of [false, true]) test(`newer lists undo nothing you did: IDs you moved or took off, players you deleted${legacy ? ", also in a list from before that was kept" : ""}`, (t) => {
+  const file = folder(t);
+  let known = new KnownPlayers(file, provided);
+  if (legacy) { rmSync(`${file}.provided`); known = new KnownPlayers(file, provided); }
+  const [moved, trimmed, deleted, plain] = known.view().players.filter((p) => updated.has(p.id) && p.names.length > 2);
+  known.run("upsert", { nickname: "Friend", names: [] });
+  known.run("assign", { id: known.view().players.find((p) => p.nickname === "Friend")!.id, names: [moved.names[0]] });
+  known.run("upsert", { ...trimmed, names: trimmed.names.slice(1) });
+  known.run("remove", deleted.id);
+  const next = nextVersion(t, file, ({ upserts }) => {
+    for (const id of [trimmed.id, plain.id]) upserts.find((u) => u.id === id)!.aliases.push({ toon: `New-${id}` });
+    upserts.push({ id: "new-pro", name: "NewPro", category: "korean", aliases: [{ toon: "NewProID" }, { toon: moved.names[0] }] });
+  });
+  assert.equal(next.newLists, true);
+  next.run("apply-updates", undefined);
+  assert.equal(next.newLists, false);
+  assert.deepEqual(who(next, moved.names[0]), [`Friend via ${moved.names[0]}`]);
+  assert.deepEqual(who(next, moved.names[1]), [`${moved.nickname} via ${moved.names[1]}`]);
+  assert.deepEqual(who(next, trimmed.names[0], deleted.names[0]), []);
+  assert.deepEqual(who(next, `New-${trimmed.id}`), [`${trimmed.nickname} via New-${trimmed.id}`], "but what is new comes");
+  assert.deepEqual(who(next, `New-${plain.id}`), [`${plain.nickname} via New-${plain.id}`]);
+  assert.deepEqual(who(next, "NewProID"), ["NewPro via NewProID"]);
+});
+
+test("lists you removed are not offered again, and one you add back leaves your own IDs alone; newer lists can be skipped", (t) => {
+  const file = folder(t), known = new KnownPlayers(file, provided), pro = known.view().players.find((p) => p.source === "korean" && p.names.length > 1)!;
+  known.run("remove-provided", "korean"); known.run("remove-provided", "foreigner");
+  const next = nextVersion(t, file);
+  assert.deepEqual([next.newLists, next.view().updates.count], [false, 0]);
+  next.run("apply-updates", undefined);
+  assert.equal(next.view().players.length, 0);
+  next.run("upsert", { nickname: "Friend", names: [pro.names[0]] });
+  next.run("add-provided", "korean");
+  assert.deepEqual(who(next, pro.names[0]), [`Friend via ${pro.names[0]}`]);
+  const later = nextVersion(t, file, (data) => { data.upserts[0].name += "2"; });
+  assert.equal(later.newLists, true);
+  later.run("decline-updates", undefined);
+  assert.equal(later.newLists, false);
+});
+
+test("a provided player that only the Repalyzer had does not come back after you deleted it, and an added list is whole again", (t) => {
+  const file = folder(t), known = new KnownPlayers(file, provided), pro = known.view().players.find((p) => p.source === "korean" && updated.has(p.id))!;
+  const theirs = { id: "their-pro", nickname: "TheirPro", group: "korean", note: "", names: ["TheirProID"], createdAt: 0, updatedAt: 0, source: "korean" };
+  known.run("import", { ...known.read(), players: [...known.read().players, theirs] });
+  known.run("remove", theirs.id); known.run("remove", pro.id);
+  const next = nextVersion(t, file, ({ upserts }) => { upserts.push({ id: theirs.id, name: theirs.nickname, category: "korean", aliases: [{ toon: "TheirProID" }] }); });
+  next.run("apply-updates", undefined);
+  assert.deepEqual([next.nicknameOf(theirs.id), next.nicknameOf(pro.id)], [null, null]);
+  next.run("remove-provided", "korean"); next.run("add-provided", "korean"); next.run("apply-updates", undefined);
+  assert.deepEqual([next.nicknameOf(theirs.id), next.nicknameOf(pro.id)], [theirs.nickname, pro.nickname]);
+});
+
+test("your ID spelled like one of a player in the lists does not make you that player", (t) => {
+  const known = new KnownPlayers(folder(t), provided), pro = known.view().players.find((p) => p.source && p.names.length > 2)!;
+  const me = known.setMe("Nick", [pro.names[0]], [], null);
+  assert.notEqual(me, pro.id);
+  assert.deepEqual([who(known, pro.names[0]), who(known, pro.names[1])], [[`Nick via ${pro.names[0]}`], [`${pro.nickname} via ${pro.names[1]}`]]);
+});

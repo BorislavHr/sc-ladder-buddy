@@ -38,10 +38,14 @@ export type BuddyState = {
   setup: boolean;
   /** The game whose opponent is on the card with their IDs and records: the moment to beep. */
   ready: string | null;
-  options: { sound: boolean; openWithStarCraft: boolean; repalyzer: boolean };
+  options: { sound: boolean; openWithStarCraft: boolean; repalyzer: boolean; textSize: number };
+  /** Newer Known Players lists came with this version. */
+  newLists: boolean;
   /** The Repalyzer, the sister app that goes through your own replays. */
   repalyzer: { installed: boolean };
-  /** StarCraft has saved the replay of the game on the card: it is over. */
+  /** The game on the card is over: it stays there until the next one. */
+  over: boolean;
+  /** StarCraft has saved its replay, for the Repalyzer. */
   replaySaved: boolean;
 };
 /** What the question who you are starts from: your account as StarCraft knows it, and the Known Player that is you or has one of its IDs. */
@@ -52,7 +56,7 @@ export type SetupAnswer = { nickname: string; account: PlayerRef[]; names: strin
 export type BuddyDependencies = {
   live: LiveService;
   scouts: { status(request: ScoutRequest, signals: ScoutSignals): ScoutStatus; stopOthers(gameId: string | null): void };
-  known: Pick<KnownPlayers, "find" | "nicknameOf" | "setMe">;
+  known: Pick<KnownPlayers, "find" | "nicknameOf" | "setMe" | "newLists">;
   settings: Pick<SettingsFile, "value" | "save">;
   repalyzer: {
     app: { readonly installed: boolean; look(): Promise<void>; open(replay?: string): Promise<void> };
@@ -91,6 +95,10 @@ export class Buddy {
   private repairDone = false;
   private repairEndedAt = 0;
   private replay: { gameId: string; file: string | null; lookedAt: number; looking: boolean } | null = null;
+  /** StarCraft was closed with this game on the card. */
+  private closedGameId: string | null = null;
+  /** The Known Player that Not me took the mark off, for when it was pressed by mistake. */
+  private unlinked: string | null = null;
   private sent = "";
   private readonly now: () => number;
 
@@ -124,6 +132,8 @@ export class Buddy {
     if (!me) return;
     for (const other of players) if (other !== me) this.unmark(other);
     this.remember(playerKey(me));
+    if (this.unlinked !== null && this.deps.settings.value.knownMe === null && this.isPlayer(me, this.unlinked)) this.deps.settings.save({ knownMe: this.unlinked });
+    this.unlinked = null;
     this.tick();
   }
 
@@ -131,13 +141,14 @@ export class Buddy {
     const found = this.deps.live.status().game?.players.find((p) => playerKey(p) === playerKey(player));
     if (found) {
       this.unmark(found);
-      if (this.isKnownMe(found)) this.deps.settings.save({ knownMe: null });
+      if (this.isKnownMe(found)) { this.unlinked = this.deps.settings.value.knownMe; this.deps.settings.save({ knownMe: null }); }
     }
     this.tick();
   }
 
   /** "This is me" in Known Players: any ID of that player is you. */
   setKnownMe(id: string | null): void {
+    this.unlinked = null;
     this.deps.settings.save({ knownMe: id });
     this.tick();
   }
@@ -205,7 +216,8 @@ export class Buddy {
         this.deps.scouts.stopOthers(game.id);
       }
       if (game) { this.learnSelf(game); this.runScout(game); }
-      if (game && this.deps.settings.value.repalyzer) { this.noteBarcode(game); this.lookForReplay(game); }
+      if (game) this.lookForReplay(game);
+      if (game && this.deps.settings.value.repalyzer) this.noteBarcode(game);
     }
     this.update();
   }
@@ -220,6 +232,7 @@ export class Buddy {
       const [title, detail] = DISCONNECTED[error instanceof StarCraftApiError ? error.state : "api-request-failed"];
       this.connection = { state: "disconnected", title, detail };
       this.nextCheckAt = this.now() + RECHECK_DISCONNECTED_MS;
+      if (error instanceof StarCraftApiError && error.state === "process-not-running") this.closedGameId = this.deps.live.status().game?.id ?? null;
     } finally { this.checking = false; }
     this.update();
   }
@@ -233,8 +246,9 @@ export class Buddy {
 
   private isKnownMe(player: LivePlayer): boolean {
     const { knownMe } = this.deps.settings.value;
-    return knownMe !== null && this.knownOf(player).some((match) => match.player.id === knownMe && !match.uncertain);
+    return knownMe !== null && this.isPlayer(player, knownMe);
   }
+  private isPlayer(player: LivePlayer, id: string): boolean { return this.knownOf(player).some((match) => match.player.id === id && !match.uncertain); }
 
   /** The one player of the game that is you; nobody while it is not clear. A mark counts more than a name, which others can share. */
   private findMe(players: LivePlayer[]): LivePlayer | null {
@@ -283,10 +297,15 @@ export class Buddy {
     this.scout = { key, status, withMine };
   }
 
-  // ---- For the Repalyzer ----
+  // ---- After the game, and for the Repalyzer ----
   private noteBarcode(game: NonNullable<LiveStatus["game"]>): void {
     const me = this.findMe(game.players), them = game.players.find((p) => p !== me);
     if (me && them && game.players.length === 2) this.deps.repalyzer.barcodes.add(game.startedAt, them);
+  }
+
+  /** Its replay is there, StarCraft was closed, or no game takes that long. */
+  private isOver(game: NonNullable<LiveStatus["game"]>): boolean {
+    return this.closedGameId === game.id || (this.replay?.gameId === game.id && this.replay.file !== null) || this.now() - game.startedAt > REPLAY_WAIT_MS;
   }
 
   private lookForReplay(game: NonNullable<LiveStatus["game"]>): void {
@@ -310,7 +329,7 @@ export class Buddy {
   }
 
   state(): BuddyState {
-    const { tracking, knownMe, self, setupDone, sound, openWithStarCraft, repalyzer } = this.deps.settings.value, nickname = this.deps.known.nicknameOf(knownMe);
+    const { tracking, knownMe, self, setupDone, sound, openWithStarCraft, repalyzer, textSize } = this.deps.settings.value, nickname = this.deps.known.nicknameOf(knownMe);
     const you = knownMe !== null && nickname !== null ? { id: knownMe, nickname } : self.length ? { id: null, nickname: null } : null;
     const { cache, game } = this.deps.live.status(), me = game ? this.findMe(game.players) : null;
     return {
@@ -319,8 +338,10 @@ export class Buddy {
       scout: tracking ? this.scout?.status ?? null : null,
       you, setup: !setupDone && !you,
       ready: tracking && game && this.scout && ["replays", "done"].includes(this.scout.status.state) ? game.id : null,
-      options: { sound, openWithStarCraft, repalyzer },
+      options: { sound, openWithStarCraft, repalyzer, textSize },
+      newLists: this.deps.known.newLists,
       repalyzer: { installed: this.deps.repalyzer.app.installed },
+      over: Boolean(tracking && game && this.isOver(game)),
       replaySaved: Boolean(tracking && repalyzer && game && this.replay?.gameId === game.id && this.replay.file),
     };
   }

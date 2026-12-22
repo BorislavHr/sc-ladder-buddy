@@ -25,7 +25,7 @@
 <main class="workspace">
   <section class="panel live-panel" aria-labelledby="title">
     <div class="live-header">
-      <span class="eyebrow">LIVE</span>
+      <span id="eyebrow" class="eyebrow">LIVE</span>
       <h1 id="title">SC Ladder buddy</h1>
       <p id="lead" class="lead"></p>
     </div>
@@ -64,6 +64,10 @@
   <div class="setting">
     <label><input id="optionRepalyzer" type="checkbox" /><span><strong>Work with the Repalyzer</strong><span>Open a game in it when it is over, and let it show who was behind a barcode. To share your player list, see Known Players, Lists &amp; groups.</span></span></label>
   </div>
+  <div class="setting">
+    <label class="setting-choice" for="optionText"><span><strong>Text size</strong><span>For reading from further away. Ctrl and + or − work as well, and Ctrl+0 is the usual size.</span></span></label>
+    <select id="optionText"><option value="100">Usual</option><option value="115">Large</option><option value="130">Larger</option><option value="150">Largest</option></select>
+  </div>
   <p id="settingsNote" class="help-note error-text" role="status"></p>
   <div class="dialog-actions"><button id="closeSettings" class="button" type="button">Close</button></div>
 </dialog>
@@ -79,6 +83,7 @@
   <ol><li>Close StarCraft: Remastered.</li><li>Press Repair cache.</li><li>Start StarCraft and log in to Battle.net again.</li></ol>
   <p>The old cache is renamed, not deleted. Your settings and Known Players are not touched.</p>
   <p id="helpNote" class="help-note" role="status"></p>
+  <p class="help-version"><span id="version">SC Ladder buddy</span><button id="openReleases" class="live-undo" type="button">See all versions</button></p>
   <div class="dialog-actions"><button id="closeHelp" class="button ghost" type="button">Close</button><button id="helpRepair" class="button" type="button">Repair cache</button></div>
 </dialog>
 <div id="toasts" class="toast-region" popover="manual"></div>

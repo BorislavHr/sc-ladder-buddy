@@ -111,16 +111,3 @@
   --control-height: 42px;
 }
 }
-
-/* Colour-blind safe colours (Settings > Display, accessibility.js): the Okabe–Ito palette, readable with red-green
-   and blue-yellow colour blindness. Races: Protoss orange, Terran sky blue, Zerg reddish purple, Random bluish green; good
-   (wins, success) blue and bad (losses, errors) vermillion instead of green and red; warnings yellow. Race letters stay shown. */
-:root[data-palette="cb"] {
-  --protoss-border: #b07a00; --protoss-bg: #3a2a05; --protoss-text: #ffc24d;
-  --terran-border: #2f7fb3; --terran-bg: #0f2f45; --terran-text: #8fd3ff;
-  --zerg-border: #a85f8a; --zerg-bg: #3a1f33; --zerg-text: #f0a6d2;
-  --random-border: #1f8a6a; --random-bg: #0e3329; --random-text: #6fe0bd;
-  --success: #56b4e9; --success-text: #c9e9fb; --success-bg: #10324a; --success-border: #2f7fb3;
-  --danger: #ff8a3d; --danger-soft: #ffb07a; --danger-text: #ffd9bf; --danger-bg: #3d2210; --danger-border: #a8541c;
-  --warning: #f0e442; --warning-text: #fbf5b4; --warning-bg: #36330c; --warning-bg-strong: #5c5512; --warning-border: #b3a924;
-}
